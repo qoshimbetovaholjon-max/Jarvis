@@ -1688,8 +1688,8 @@ BOT_API_URL = os.getenv("BOT_API_URL", "").rstrip("/")  # ixtiyoriy: Local Bot A
 SPLIT_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".mp3", ".wav", ".ogg", ".m4a", ".flac"}
 SPLIT_WORDS = ("minus", "vokal", "vocal", "ajrat", "instrumental", "karaoke")
 SPLIT_MAX_SECONDS = int(os.getenv("SPLIT_MAX_MINUTES", "30")) * 60
-SPLIT_MAX_DOWNLOAD = int(os.getenv("SPLIT_MAX_MB", "20")) * 1024 * 1024
-SPLIT_MAX_UPLOAD = int(os.getenv("SPLIT_MAX_OUT_MB", "49")) * 1024 * 1024
+SPLIT_MAX_DOWNLOAD = int(os.getenv("SPLIT_MAX_MB", "2000")) * 2048 * 2048
+SPLIT_MAX_UPLOAD = int(os.getenv("SPLIT_MAX_OUT_MB", "3000")) * 1024 * 1024
 SPLIT_TIMEOUT = max(SPLIT_MAX_SECONDS * 3, 30 * 60)
 _split_sem = asyncio.Semaphore(1)
 
