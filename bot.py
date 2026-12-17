@@ -49,8 +49,8 @@ except ImportError:
 API_KEY = os.getenv("GEMINI_API_KEY")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 # Vokal/minus (1 GB gacha fayl) uchun: my.telegram.org → API development tools
-API_ID = int(os.getenv("API_ID", "39847809") or 0)
-API_HASH = os.getenv("API_HASH", "91173af2c1eb7318a78a69afb234a787")
+API_ID = int(os.getenv("API_ID") or 0)
+API_HASH = os.getenv("API_HASH")
 # ==================================================================================
 
 # ---------- Admin sozlamalari (Railway Variables) ----------
