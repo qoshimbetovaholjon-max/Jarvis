@@ -2569,11 +2569,15 @@ async def track(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # =====================================================================
+
 def main():
+    if not TELEGRAM_TOKEN:
+        raise RuntimeError("TELEGRAM_TOKEN Railway Variables'da yo'q!")
+
     app = (
         ApplicationBuilder()
         .token(TELEGRAM_TOKEN)
-        .concurrent_updates(True)  # uzoq jarayon paytida bot boshqa xabarlarga ham javob beradi
+        .concurrent_updates(True)
         .read_timeout(120)
         .write_timeout(120)
         .connect_timeout(30)
@@ -2581,9 +2585,11 @@ def main():
         .post_shutdown(post_shutdown)
         .build()
     )
-    # Har bir xabarni qayd qilish (boshqa handlerlardan oldin)
+
+    # Xabarlarni qayd qilish
     app.add_handler(MessageHandler(filters.ALL, track), group=-1)
 
+    # Buyruqlar
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("menu", menu_cmd))
     app.add_handler(CommandHandler("help", help_cmd))
@@ -2593,4 +2599,31 @@ def main():
     app.add_handler(CommandHandler("image", image_cmd))
     app.add_handler(CommandHandler("tts", tts_cmd))
     app.add_handler(CommandHandler("voice", voice_cmd))
-    app.add_hand
+    app.add_handler(CommandHandler("emotion", emotion_cmd))
+    app.add_handler(CommandHandler("city", city_cmd))
+    app.add_handler(CommandHandler("minus", minus_cmd))
+    app.add_handler(CommandHandler("minuscheck", minuscheck_cmd))
+    app.add_handler(CommandHandler("myid", myid_cmd))
+    app.add_handler(CommandHandler("admin", admin_cmd))
+    app.add_handler(CommandHandler("cancel", cancel_cmd))
+    app.add_handler(CommandHandler("user", user_cmd))
+    app.add_handler(CommandHandler("find", find_cmd))
+
+    # Tugmalar
+    app.add_handler(CallbackQueryHandler(menu_cb, pattern=r"^(m:|v:|e:|t:)"))
+    app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^adm:"))
+    app.add_handler(CallbackQueryHandler(minus_cancel_cb, pattern=r"^x:"))
+
+    # Xabarlar
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
+    app.add_handler(MessageHandler(filters.PHOTO, on_photo))
+    app.add_handler(MessageHandler(filters.VOICE, on_voice))
+    app.add_handler(MessageHandler(filters.Document.ALL, on_document))
+
+    log.info("BOT ISHGA TUSHDI!")
+
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
