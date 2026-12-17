@@ -597,6 +597,7 @@ HELP_TEXT = (
     "/emotion avto | xursand | xafa | jahl | hayajon | hayron | qorqish | sokin | pichir | "
     "mehr | oddiy — doimiy his\n"
     "/minus — qo'shiqni vokal va minusga ajratish\n"
+    "/minuscheck — vokal/minus tizimini tekshirish\n"
     "/city <joy> — ob-havo uchun joy (hozirgi: standart)\n"
     "/persona <matn> — bot xarakteri\n"
     "/model <nom> — modelni almashtirish\n"
@@ -781,7 +782,7 @@ async def menu_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                     qy,
                     "🎤 Vokal/minus funksiyasi hozir ishlamayapti.\n\n"
                     "Railway Variables'da API_ID va API_HASH (my.telegram.org dan) bo'lishi va "
-                    "telethon o'rnatilgan bo'lishi kerak.",
+                    "telethon o'rnatilgan bo'lishi kerak. Tekshirish: /minuscheck",
                     nav_kb(),
                 )
             else:
@@ -873,13 +874,53 @@ async def minus_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if tele is None:
         await update.message.reply_text(
             "🎤 Vokal/minus funksiyasi hozir ishlamayapti.\n"
-            "Railway Variables'da API_ID va API_HASH bo'lishi kerak.",
+            "Railway Variables'da API_ID va API_HASH bo'lishi kerak. Tekshirish: /minuscheck",
             reply_markup=nav_kb(),
         )
         return
     ctx.user_data.pop("wait", None)
     MINUS_WAIT[uid] = time.time() + MINUS_WAIT_TTL
     await update.message.reply_text(minus_text(), reply_markup=nav_kb("m:cancel", "❌ Bekor qilish", "danger"))
+
+
+async def minuscheck_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Vokal/minus tizimi nimasi ishlamayotganini ko'rsatadi."""
+    msg = await update.message.reply_text("🔎 Tekshirilmoqda...")
+    lines = [f"Python: {sys.version.split()[0]}"]
+    for tool in ("ffmpeg", "ffprobe"):
+        lines.append(f"{tool}: {'✅' if shutil.which(tool) else '❌ topilmadi'}")
+    lines.append(f"Telethon: {'✅ ishlayapti' if tele is not None else '❌ o‘chiq (API_ID/API_HASH?)'}")
+    try:
+        r = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, "-c",
+             "import torch, torchaudio, demucs, soundfile; print(torch.__version__, torchaudio.__version__)"],
+            capture_output=True, text=True, timeout=180,
+        )
+        if r.returncode == 0:
+            lines.append(f"torch/demucs: ✅ {r.stdout.strip()}")
+        else:
+            lines.append("torch/demucs: ❌ " + (r.stderr.strip()[-300:] or "xato"))
+    except Exception as e:
+        lines.append(f"torch/demucs: ❌ {str(e)[:200]}")
+    try:
+        mem = {}
+        for ln in open("/proc/meminfo"):
+            k, v = ln.split(":")
+            mem[k] = int(v.split()[0]) // 1024
+        lines.append(f"RAM: {mem.get('MemAvailable', 0)} MB bo'sh / {mem.get('MemTotal', 0)} MB")
+    except Exception:
+        pass
+    try:
+        MINUS_ROOT.mkdir(parents=True, exist_ok=True)
+        du = shutil.disk_usage(str(MINUS_ROOT))
+        lines.append(f"Disk: {du.free // 1024 // 1024} MB bo'sh")
+    except Exception:
+        pass
+    try:
+        await msg.edit_text("\n".join(lines))
+    except Exception:
+        await update.message.reply_text("\n".join(lines))
 
 
 # =====================================================================
@@ -1914,18 +1955,27 @@ def is_media(e) -> bool:
 
 
 async def sub_run(job: MinusJob, *cmd, capture: bool = False) -> bytes:
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        stdout=asyncio.subprocess.PIPE if capture else asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE if capture else asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        raise MinusUserError(f"«{cmd[0]}» serverda o'rnatilmagan (ffmpeg yo'q). Dockerfile kerak.")
     job.proc = proc
     out, err = await proc.communicate()
     job.proc = None
     if job.cancelled:
         raise MinusCancelled()
     if proc.returncode != 0:
-        raise RuntimeError((err or b"").decode(errors="ignore")[-500:])
+        tail = (err or b"").decode(errors="ignore").strip()[-600:]
+        if proc.returncode in (-9, 137):
+            raise MinusUserError(
+                "Server xotirasi (RAM) yetmadi va jarayon to'xtatildi.\n"
+                "Railway Variables'ga CHUNK_MIN=2 qo'ying yoki servisga ko'proq RAM bering."
+            )
+        raise RuntimeError(f"[{cmd[1] if len(cmd) > 1 else cmd[0]} kod {proc.returncode}] {tail or 'xato matni yoq'}")
     return out or b""
 
 
@@ -2081,7 +2131,7 @@ async def minus_process(event, job: MinusJob, status_id: int):
         await thr.set(f"⚠️ {e}", nav_kb(), force=True)
     except Exception as e:
         log.exception("minus job failed")
-        await thr.set(f"❌ Xato yuz berdi: {str(e)[:300]}", nav_kb(), force=True)
+        await thr.set(f"❌ Xato yuz berdi:\n{str(e)[:700]}", nav_kb(), force=True)
     finally:
         if acquired:
             minus_slot.release()
@@ -2530,46 +2580,4 @@ def main():
     app = (
         ApplicationBuilder()
         .token(TELEGRAM_TOKEN)
-        .concurrent_updates(True)  # uzoq jarayon paytida bot boshqa xabarlarga ham javob beradi
-        .read_timeout(120)
-        .write_timeout(120)
-        .connect_timeout(30)
-        .post_init(post_init)
-        .post_shutdown(post_shutdown)
-        .build()
-    )
-    # Har bir xabarni qayd qilish (boshqa handlerlardan oldin)
-    app.add_handler(MessageHandler(filters.ALL, track), group=-1)
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("menu", menu_cmd))
-    app.add_handler(CommandHandler("help", help_cmd))
-    app.add_handler(CommandHandler("reset", reset))
-    app.add_handler(CommandHandler("persona", persona))
-    app.add_handler(CommandHandler("model", model_cmd))
-    app.add_handler(CommandHandler("image", image_cmd))
-    app.add_handler(CommandHandler("tts", tts_cmd))
-    app.add_handler(CommandHandler("voice", voice_cmd))
-    app.add_handler(CommandHandler("emotion", emotion_cmd))
-    app.add_handler(CommandHandler("minus", minus_cmd))
-    app.add_handler(CommandHandler("city", city_cmd))
-    app.add_handler(CommandHandler("myid", myid_cmd))
-    # Admin
-    app.add_handler(CommandHandler("admin", admin_cmd))
-    app.add_handler(CommandHandler("cancel", cancel_cmd))
-    app.add_handler(CommandHandler("user", user_cmd))
-    app.add_handler(CommandHandler("find", find_cmd))
-    app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^adm:"))
-    app.add_handler(CallbackQueryHandler(minus_cancel_cb, pattern=r"^x:"))
-    app.add_handler(CallbackQueryHandler(menu_cb, pattern=r"^(m|v|e|t):"))
-
-    app.add_handler(MessageHandler(filters.PHOTO, on_photo))
-    app.add_handler(MessageHandler(filters.VOICE, on_voice))
-    app.add_handler(MessageHandler(filters.Document.ALL, on_document))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
-    log.info("Bot ishga tushdi. Adminlar: %s, baza: %s", sorted(ADMIN_IDS), DB_PATH)
-    app.run_polling()
-
-
-if __name__ == "__main__":
-    main()
+        .concurrent_updates(True)  # uzoq jaray
