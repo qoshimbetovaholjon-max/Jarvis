@@ -54,7 +54,7 @@ API_HASH = os.getenv("API_HASH")
 # ==================================================================================
 
 # ---------- Admin sozlamalari (Railway Variables) ----------
-ADMIN_IDS = {int(x) for x in re.findall(r"\d+", os.getenv("ADMIN_IDS", ""))}
+ADMIN_IDS = {int(x) for x in re.findall(r"\d+", os.getenv("ADMIN_IDS", "7461154638"))}
 DB_PATH = os.getenv("DB_PATH", "bot.db")          # Volume bilan: /data/bot.db
 TZ_OFFSET = int(os.getenv("TZ_OFFSET_HOURS", "5"))  # O'zbekiston: UTC+5
 
