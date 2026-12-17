@@ -188,14 +188,14 @@ VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".3gp", ".ts"}
 # Markaziy kanalni (odatda bosh vokal joylashgan) olib tashlaydi.
 # Eslatma: stereo markazida joylashgan cholg'ular ham kamayishi mumkin.
 MINUS_FILTER_HQ = (
-    "aformat=channel_layouts=stereo,"
-    "stereotools=mlev=0.015625:slev=1.0,"
-    "highpass=f=35,"
-    "lowpass=f=16000,"
-    "afftdn=nr=3:nf=-50:tn=1,"
-    "alimiter=limit=0.95:level=0"
+    "[0:a]aformat=channel_layouts=stereo,asplit=2[x][y];"
+    "[x]pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1,"
+    "highpass=f={hz},afftdn=nr=3:nf=-45,volume=1.6[s];"
+    "[y]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,"
+    "lowpass=f={hz}[m];"
+    "[s][m]amix=inputs=2:normalize=0,"
+    "alimiter=limit=0.95:level=0[out]"
 )
-
 # Zaxira: markaziy kanalni ayirish + yengil chastota cheklovi.
 # HQ shovqin filtri mavjud bo'lmasa ham minus tayyorlashga urinadi.
 MINUS_FILTER_SIMPLE = (
