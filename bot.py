@@ -303,6 +303,16 @@ with _db_lock:
             PRIMARY KEY(uid, feature));
         CREATE TABLE IF NOT EXISTS bot_settings(
             key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS vip_payments(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid INTEGER NOT NULL,
+            feature TEXT NOT NULL,
+            amount INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            reviewed_by INTEGER,
+            reviewed_at INTEGER);
+        CREATE INDEX IF NOT EXISTS idx_vip_payments_status ON vip_payments(status, id);
         """
     )
     _db.commit()
@@ -368,10 +378,20 @@ def vip_offer_text(uid: int, feature: str) -> str:
         f"🔒 {VIP_FEATURES[feature]} — VIP xizmati\n\n"
         f"💳 Narx: {price} so'm\n"
         f"💳 Karta: {card}\n\n"
-        "To'lovdan so'ng chek va Telegram ID'ingizni bot administratoriga yuboring. "
-        "Admin to'lovni tekshirib, VIP ruxsatini faollashtiradi.\n"
+        "To'lovni amalga oshirgach, quyidagi tugmani bosing va chek rasmini yoki faylini "
+        "shu botga yuboring. Bot chekni administratorga yetkazadi. Admin tasdiqlagandan "
+        "keyin VIP avtomatik faollashadi.\n"
         "VIP holatini /vip orqali tekshirishingiz mumkin."
     )
+
+
+def vip_buy_kb(feature: str = None) -> InlineKeyboardMarkup:
+    rows = []
+    keys = [feature] if feature in VIP_FEATURES else list(VIP_FEATURES)
+    for key in keys:
+        rows.append([btn("🧾 " + VIP_FEATURES[key] + " uchun to'lov", f"p:buy:{key}", "success")])
+    rows.append([btn("⬅️ Menyu", "m:home", "primary")])
+    return InlineKeyboardMarkup(rows)
 
 
 def vip_access_text(uid: int) -> str:
@@ -380,15 +400,17 @@ def vip_access_text(uid: int) -> str:
         price = get_setting("price_" + key, "Belgilanmagan")
         state = "✅ Faol" if vip_active(uid, key) else "🔒 VIP kerak"
         lines.append(f"{title}\n   Narx: {price} so'm · {state}")
-    lines += ["", "💳 To'lov kartasi:", get_setting("card_details", "Admin karta ma'lumotini hali kiritmagan."), "",
-              "To'lovdan keyin chekni bot administratoriga yuboring. Admin tekshiruvdan so'ng VIP'ni yoqadi."]
+    lines += ["", "💳 To'lov kartasi:",
+              get_setting("card_details", "Admin karta ma'lumotini hali kiritmagan."), "",
+              "Xizmat uchun to'lov qiling, so'ng tugmani bosib chekni shu botga yuboring. "
+              "Admin tasdiqlagach VIP faollashadi."]
     return "\n".join(lines)
 
 
 async def require_vip(message, uid: int, feature: str) -> bool:
     if vip_active(uid, feature):
         return True
-    await message.reply_text(vip_offer_text(uid, feature), reply_markup=nav_kb())
+    await message.reply_text(vip_offer_text(uid, feature), reply_markup=vip_buy_kb(feature))
     return False
 
 
@@ -845,7 +867,7 @@ async def menu_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         elif data == "m:help":
             await anim_edit(qy, HELP_TEXT, nav_kb())
         elif data == "m:vip":
-            await anim_edit(qy, vip_access_text(uid), nav_kb())
+            await anim_edit(qy, vip_access_text(uid), vip_buy_kb())
         elif data == "m:files":
             await anim_edit(
                 qy,
@@ -1352,6 +1374,9 @@ async def tts_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # =====================================================================
 async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
+    if ctx.user_data.get("vip_receipt_feature"):
+        await submit_vip_receipt(update, ctx)
+        return
     wait = ctx.user_data.pop("wait", None)
     text = update.message.text
     if wait == "image":
@@ -1370,6 +1395,9 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if ctx.user_data.get("vip_receipt_feature"):
+        await submit_vip_receipt(update, ctx)
+        return
     await update.message.chat.send_action(ChatAction.TYPING)
     try:
         file = await update.message.photo[-1].get_file()
@@ -1935,6 +1963,9 @@ async def handle_binary(update: Update, name: str, data: bytes, caption: str):
 
 
 async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if ctx.user_data.get("vip_receipt_feature"):
+        await submit_vip_receipt(update, ctx)
+        return
     uid = update.effective_user.id
     # Minus rejimida bu faylni Telethon ishlaydi; bu yerda e'tibor bermaymiz
     if minus_busy(uid):
@@ -2534,9 +2565,147 @@ async def admin_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🛠 Admin panel", reply_markup=menu_kb())
 
 
+async def begin_vip_payment(qy, ctx: ContextTypes.DEFAULT_TYPE, feature: str):
+    uid = qy.from_user.id
+    if feature not in VIP_FEATURES:
+        return
+    price = get_setting("price_" + feature, "")
+    card = get_setting("card_details", "")
+    if not price or not price.isdigit() or int(price) <= 0:
+        await qy.message.reply_text("Bu xizmat narxi admin tomonidan hali belgilanmagan.")
+        return
+    if not card:
+        await qy.message.reply_text("To'lov kartasi admin tomonidan hali kiritilmagan.")
+        return
+    ctx.user_data["vip_receipt_feature"] = feature
+    await qy.message.reply_text(
+        f"🧾 {VIP_FEATURES[feature]} uchun to'lov\n\n"
+        f"Narx: {int(price):,} so'm\nKarta: {card}\n\n"
+        "To'lovni amalga oshiring va chek rasmini yoki PDF/faylini shu chatga yuboring. "
+        "Chek administratorga tekshirish uchun yuboriladi. Tasdiqlanmaguncha VIP yoqilmaydi.\n\n"
+        "Bekor qilish: /cancel"
+    )
+
+
+async def submit_vip_receipt(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> bool:
+    feature = ctx.user_data.get("vip_receipt_feature")
+    if not feature:
+        return False
+    msg = update.message
+    uid = update.effective_user.id
+    if not (msg.photo or msg.document):
+        await msg.reply_text("Iltimos, to'lov chekini rasm yoki hujjat (PDF/JPG/PNG) ko'rinishida yuboring. Bekor qilish: /cancel")
+        return True
+
+    price = int(get_setting("price_" + feature, "0") or 0)
+    rows = q(
+        "INSERT INTO vip_payments(uid,feature,amount,status,created_at) VALUES(?,?,?,'pending',?) RETURNING id",
+        (uid, feature, price, now_ts()),
+    )
+    payment_id = int(rows[0][0])
+    ctx.user_data.pop("vip_receipt_feature", None)
+    user = update.effective_user
+    uname = f"@{user.username}" if user.username else "username yo'q"
+    caption = (
+        f"🧾 VIP TO'LOV CHEKI №{payment_id}\n"
+        f"Foydalanuvchi: {user.full_name} ({uname})\n"
+        f"Telegram ID: {uid}\n"
+        f"Xizmat: {VIP_FEATURES[feature]}\n"
+        f"Summa: {price:,} so'm\n"
+        f"Holat: KUTILMOQDA"
+    )
+    kb = InlineKeyboardMarkup([[
+        btn("✅ Tasdiqlash va VIP berish", f"p:approve:{payment_id}", "success"),
+        btn("❌ Rad etish", f"p:reject:{payment_id}", "danger"),
+    ]])
+    sent = 0
+    for admin_id in ADMIN_IDS:
+        try:
+            await ctx.bot.send_message(chat_id=admin_id, text=caption, reply_markup=kb)
+            await ctx.bot.copy_message(
+                chat_id=admin_id, from_chat_id=uid, message_id=msg.message_id
+            )
+            sent += 1
+        except Exception:
+            log.exception("VIP receipt forwarding failed for admin %s", admin_id)
+    if sent:
+        await msg.reply_text(
+            f"✅ Chekingiz administratorga yuborildi.\n"
+            f"Ariza raqami: #{payment_id}\n"
+            "Admin tekshirib tasdiqlagach, VIP avtomatik yoqiladi."
+        )
+    else:
+        q("UPDATE vip_payments SET status='delivery_error' WHERE id=?", (payment_id,))
+        await msg.reply_text("⚠️ Chek adminlarga yetkazilmadi. Bot administratori bilan bog'laning.")
+    return True
+
+
+async def payment_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    qy = update.callback_query
+    parts = qy.data.split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    if action == "buy":
+        await qy.answer()
+        await begin_vip_payment(qy, ctx, parts[2] if len(parts) > 2 else "")
+        return
+    if not is_admin(qy.from_user.id):
+        await qy.answer("Faqat admin tasdiqlashi mumkin.", show_alert=True)
+        return
+    if len(parts) != 3 or not parts[2].isdigit() or action not in ("approve", "reject"):
+        await qy.answer("Noto'g'ri so'rov.", show_alert=True)
+        return
+    payment_id = int(parts[2])
+    rows = q(
+        "SELECT uid,feature,amount,status FROM vip_payments WHERE id=?", (payment_id,)
+    )
+    if not rows:
+        await qy.answer("To'lov arizasi topilmadi.", show_alert=True)
+        return
+    row = rows[0]
+    if row["status"] != "pending":
+        await qy.answer("Bu ariza oldin ko'rib chiqilgan.", show_alert=True)
+        return
+    status = "approved" if action == "approve" else "rejected"
+    changed = q(
+        "UPDATE vip_payments SET status=?,reviewed_by=?,reviewed_at=? WHERE id=? AND status='pending' RETURNING id",
+        (status, qy.from_user.id, now_ts(), payment_id),
+    )
+    if not changed:
+        await qy.answer("Ariza boshqa admin tomonidan ko'rib chiqilgan.", show_alert=True)
+        return
+    uid, feature = int(row["uid"]), row["feature"]
+    if action == "approve":
+        days = max(1, int(get_setting("vip_days", "30") or 30))
+        expires = now_ts() + days * 86400
+        q(
+            "INSERT INTO vip_access(uid,feature,expires_at,granted_by,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(uid,feature) DO UPDATE SET expires_at=excluded.expires_at, "
+            "granted_by=excluded.granted_by, updated_at=excluded.updated_at",
+            (uid, feature, expires, qy.from_user.id, now_ts()),
+        )
+        try:
+            await ctx.bot.send_message(
+                chat_id=uid,
+                text=f"🎉 To'lovingiz tasdiqlandi!\n{VIP_FEATURES[feature]} uchun VIP {days} kunga faollashtirildi.\n/vip orqali holatni tekshiring."
+            )
+        except Exception:
+            log.exception("VIP approval notification failed")
+        await qy.answer("To'lov tasdiqlandi, VIP berildi.")
+        await qy.edit_message_text(
+            f"✅ TASDIQLANDI — VIP berildi\nAriza: #{payment_id}\nUser ID: {uid}\nXizmat: {VIP_FEATURES[feature]}\nMuddat: {days} kun"
+        )
+    else:
+        try:
+            await ctx.bot.send_message(chat_id=uid, text=f"❌ #{payment_id} raqamli VIP to'lov arizangiz rad etildi. Savol bo'lsa admin bilan bog'laning.")
+        except Exception:
+            log.exception("VIP rejection notification failed")
+        await qy.answer("Ariza rad etildi.")
+        await qy.edit_message_text(f"❌ RAD ETILDI\nAriza: #{payment_id}\nUser ID: {uid}\nXizmat: {VIP_FEATURES[feature]}")
+
+
 async def vip_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
-    await update.message.reply_text(vip_access_text(uid), reply_markup=nav_kb())
+    await update.message.reply_text(vip_access_text(uid), reply_markup=vip_buy_kb())
 
 
 async def vipsettings_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -2549,6 +2718,8 @@ async def vipsettings_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         " /vipprice files 20000\n"
         " /vipprice minus 25000\n\n"
         "Karta ma'lumoti: /vipcard 8600... | Ism Familiya\n"
+        "Tasdiqlanganda VIP muddati: /vipdays 30\n"
+        "Cheklar botga keladi; admin tugma orqali tasdiqlaydi/rad etadi.\n"
         "VIP berish: /vipgrant USER_ID tts 30\n"
         "VIP'ni muddatsiz berish: /vipgrant USER_ID all 0\n"
         "VIP bekor qilish: /viprevoke USER_ID all\n"
@@ -2587,6 +2758,16 @@ async def vipcard_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     set_setting("card_details", value)
     await update.message.reply_text("✅ Karta ma'lumoti saqlandi.")
+
+
+async def vipdays_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not is_admin(update.effective_user.id):
+        return
+    if not ctx.args or not ctx.args[0].isdigit() or not (1 <= int(ctx.args[0]) <= 3650):
+        await update.message.reply_text("Format: /vipdays 30  (tasdiqlanganda beriladigan kun)")
+        return
+    set_setting("vip_days", str(int(ctx.args[0])))
+    await update.message.reply_text(f"✅ Tasdiqlangan to'lov uchun VIP muddati {int(ctx.args[0])} kun qilib saqlandi.")
 
 
 async def vipgrant_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -2644,6 +2825,7 @@ async def cancel_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data["bc_wait"] = False
     ctx.user_data.pop("bc_msg", None)
     ctx.user_data.pop("wait", None)
+    ctx.user_data.pop("vip_receipt_feature", None)
     MINUS_WAIT.pop(update.effective_user.id, None)
     await update.message.reply_text("Bekor qilindi.")
 
@@ -2717,6 +2899,8 @@ async def admin_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 "/vipprice files 20000\n"
                 "/vipprice minus 25000\n\n"
                 "Karta: /vipcard 8600... | Ism Familiya\n"
+                "VIP muddati: /vipdays 30\n"
+                "Cheklar botga keladi; admin tasdiqlaydi yoki rad etadi.\n"
                 "VIP berish: /vipgrant USER_ID tts 30\n"
                 "Barchasini berish: /vipgrant USER_ID all 0\n"
                 "Bekor qilish: /viprevoke USER_ID all\n"
@@ -2827,12 +3011,13 @@ def main():
         ("cancel", cancel_cmd), ("user", user_cmd), ("find", find_cmd),
         ("vip", vip_cmd), ("vipsettings", vipsettings_cmd),
         ("vipprice", vipprice_cmd), ("vipcard", vipcard_cmd),
-        ("vipgrant", vipgrant_cmd), ("viprevoke", viprevoke_cmd),
+        ("vipgrant", vipgrant_cmd), ("viprevoke", viprevoke_cmd), ("vipdays", vipdays_cmd),
         ("vipstatus", vipstatus_cmd),
     ]:
         app.add_handler(CommandHandler(command, callback))
 
     app.add_handler(CallbackQueryHandler(menu_cb, pattern=r"^(m:|v:|e:|t:)") )
+    app.add_handler(CallbackQueryHandler(payment_cb, pattern=r"^p:"))
     app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^adm:"))
     app.add_handler(CallbackQueryHandler(minus_cancel_cb, pattern=r"^x:"))
 
