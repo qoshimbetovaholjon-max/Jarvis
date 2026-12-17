@@ -38,7 +38,7 @@ from telegram.ext import (
     filters,
 )
 
-try:  # Vokal/minus uchun katta fayllar (MTProto). O'rnatilmagan bo'lsa, funksiya o'chiq turadi.
+try:  # Minus uchun katta fayllar (MTProto). O'rnatilmagan bo'lsa, funksiya o'chiq turadi.
     from telethon import TelegramClient, events
     from telethon.tl.types import DocumentAttributeAudio
     TELETHON_OK = True
@@ -48,7 +48,7 @@ except ImportError:
 # ====== TOKENLAR: Railway'da Variables'ga qo'ying, bu yerda bo'sh qoldiring ======
 API_KEY = os.getenv("GEMINI_API_KEY")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
-# Vokal/minus (1 GB gacha fayl) uchun: my.telegram.org → API development tools
+# Minus (1 GB gacha fayl) uchun: my.telegram.org → API development tools
 API_ID = int(os.getenv("API_ID") or 0)
 API_HASH = os.getenv("API_HASH")
 # ==================================================================================
@@ -168,15 +168,12 @@ BATCH_LINES = 60
 BATCH_CHARS = 6000
 PARALLEL = 3        # 429 chiqsa 1-2 ga tushiring
 
-# ---------- Vokal / minus sozlamalari ----------
+# ---------- Minus ajratish sozlamalari (ffmpeg, yengil: ~512 MB RAM ga sig'adi) ----------
 MINUS_MAX_MB = int(os.getenv("MINUS_MAX_MB", "1024"))   # fayl hajmi chegarasi: 1 GB
 MINUS_MAX_MIN = int(os.getenv("MINUS_MAX_MIN", "60"))   # davomiylik chegarasi: 60 daqiqa
 MINUS_MAX_BYTES = MINUS_MAX_MB * 1024 * 1024
 MINUS_MAX_SECONDS = MINUS_MAX_MIN * 60
-MINUS_CHUNK_SEC = int(os.getenv("CHUNK_MIN", "6")) * 60  # bo'lak uzunligi (xotira tejash uchun)
-DEMUCS_MODEL = os.getenv("DEMUCS_MODEL", "htdemucs")
-DEMUCS_DEVICE = os.getenv("DEMUCS_DEVICE", "cpu")        # GPU bo'lsa: cuda
-DEMUCS_JOBS = os.getenv("DEMUCS_JOBS", "1")              # RAM ko'p bo'lsa 2-4 (tezroq)
+BASS_HZ = int(os.getenv("BASS_HZ", "150"))              # shu chastotadan pastini (bas) saqlaydi
 MP3_BITRATE = os.getenv("MP3_BITRATE", "320k")
 MINUS_MAX_QUEUE = int(os.getenv("MAX_QUEUE", "10"))
 MINUS_ROOT = Path(os.getenv("WORK_DIR", "/tmp/minus"))
@@ -184,8 +181,21 @@ TELE_SESSION = os.getenv("SESSION_PATH", "/tmp/minus_session")
 MINUS_WAIT_TTL = 15 * 60                                  # tugma bosilgach fayl kutish vaqti
 MINUS_EXTS = {
     ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".amr", ".aiff",
-    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".3gp", ".ts",
 }
+VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".3gp", ".ts"}
+
+# Sifatli filtr: vokal (o'rta kanal) olib tashlanadi, bas (past chastota) saqlanadi
+MINUS_FILTER_HQ = (
+    "[0:a]aformat=channel_layouts=stereo,asplit=2[x][y];"
+    "[x]pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1,highpass=f={hz},volume=1.6[s];"
+    "[y]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,lowpass=f={hz}[m];"
+    "[s][m]amix=inputs=2:normalize=0,alimiter=limit=0.95:level=0[out]"
+)
+# Oddiy zaxira filtr (HQ filtr ishlamasa)
+MINUS_FILTER_SIMPLE = (
+    "aformat=channel_layouts=stereo,"
+    "pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1,volume=1.6,alimiter=limit=0.95:level=0"
+)
 
 MEDIA_MIME = {
     ".pdf": "application/pdf",
@@ -244,7 +254,7 @@ user_emotion = defaultdict(lambda: "auto")   # "auto" yoki his nomi
 user_city = defaultdict(lambda: DEFAULT_CITY)  # uid -> joylashuv
 SEARCH_TOOL = types.Tool(google_search=types.GoogleSearch())
 
-# ---------- Vokal/minus holati (Telethon + PTB o'rtasida umumiy) ----------
+# ---------- Minus holati (Telethon + PTB o'rtasida umumiy) ----------
 MINUS_READY = TELETHON_OK and bool(API_ID) and bool(API_HASH)
 tele = None            # Telethon klienti (post_init'da yaratiladi)
 PTB_BOT = None         # PTB bot obyekti (holat xabarlarini tahrirlash uchun)
@@ -586,7 +596,7 @@ HELP_TEXT = (
     "• Ovozli xabar yuboring — matnga o'girib javob beraman\n"
     "• Subtitr (ASS, SRT, VTT) yuboring — o'zbekchaga tarjima qilib, 2 qatorli SRT qaytaraman\n"
     "• Boshqa fayl (ZIP, TXT, PDF, BIN...) yuboring — izohga nima qilishni yozing\n"
-    "• Qo'shiqni vokal va minusga ajratish — /minus yoki menyudagi 🎤 tugma\n\n"
+    "• Qo'shiqdan minus (vokalsiz musiqa) olish — /minus yoki menyudagi 🎹 tugma\n\n"
     "Buyruqlar:\n"
     "/menu — tugmali menyu\n"
     "/image <tavsif> — rasm yaratish\n"
@@ -596,8 +606,8 @@ HELP_TEXT = (
     "/voice qiz | ogil — doimiy ovoz\n"
     "/emotion avto | xursand | xafa | jahl | hayajon | hayron | qorqish | sokin | pichir | "
     "mehr | oddiy — doimiy his\n"
-    "/minus — qo'shiqni vokal va minusga ajratish\n"
-    "/minuscheck — vokal/minus tizimini tekshirish\n"
+    "/minus — qo'shiqdan minus olish (audio fayl)\n"
+    "/minuscheck — minus tizimini tekshirish\n"
     "/city <joy> — ob-havo uchun joy (hozirgi: standart)\n"
     "/persona <matn> — bot xarakteri\n"
     "/model <nom> — modelni almashtirish\n"
@@ -612,7 +622,7 @@ def home_kb(uid: int) -> InlineKeyboardMarkup:
          btn("🎨 Rasm yaratish", "m:image", "success", "image")],
         [btn("🎙 Ovoz", "m:voice", "primary", "voice"),
          btn("📁 Fayl / Subtitr", "m:files", "success", "files")],
-        [btn("🎤 Vokal / Minus ajratish", "m:minus", "success", "minus")],
+        [btn("🎹 Minus ajratish", "m:minus", "success", "minus")],
         [btn("📍 Joylashuv", "m:city", "primary", "city"),
          btn("❓ Yordam", "m:help", "primary", "help")],
         [btn("🗑 Suhbatni tozalash", "m:reset", "danger", "reset")],
@@ -680,15 +690,15 @@ def weather_prompt(uid: int) -> str:
 
 def minus_text() -> str:
     return (
-        "🎤 VOKAL VA MINUS AJRATISH\n\n"
-        "Qo'shiqni (audio yoki video fayl) shu yerga yuboring. Men uni ikkiga ajrataman:\n"
-        "• 🎤 faqat vokal (ovoz)\n"
-        "• 🎹 minus (vokalsiz musiqa)\n\n"
+        "🎹 MINUS AJRATISH\n\n"
+        "Qo'shiqni audio fayl (MP3, M4A, WAV, FLAC...) qilib shu yerga yuboring. "
+        "Men undan vokalni olib tashlab, minus (musiqa) qaytaraman.\n\n"
         f"📏 Hajm: {MINUS_MAX_MB} MB gacha\n"
-        f"⏱ Uzunlik: {MINUS_MAX_MIN} daqiqagacha\n"
-        "Formatlar: MP3, WAV, FLAC, M4A, OGG, MP4, MKV va boshqalar.\n\n"
-        "Uzun fayllar uchun ancha vaqt ketadi (1–2 soatgacha). Jarayonni progress orqali kuzatib "
-        "borasiz. Faylni 15 daqiqa ichida yuboring."
+        f"⏱ Uzunlik: {MINUS_MAX_MIN} daqiqagacha\n\n"
+        "ℹ️ Natija taxminiy: vokal stereoda o'rtada turgan qo'shiqlarda yaxshi ishlaydi. "
+        "Mono (bitta kanalli) qo'shiqlarda ishlamaydi. Bas saqlanadi, lekin ba'zan vokal "
+        "aks sadosi eshitilib qolishi mumkin.\n\n"
+        "Faylni 15 daqiqa ichida yuboring."
     )
 
 
@@ -755,8 +765,8 @@ async def menu_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 ".srt qaytaraman.\n"
                 "• Boshqa fayl (ZIP, TXT, PDF, BIN...) yuboring va izohga nima qilishni yozing, masalan: "
                 "«o'zbekchaga tarjima qil».\n\n"
-                "Oddiy fayllar 20 MB gacha. Qo'shiqni vokal/minusga ajratish uchun menyudagi "
-                "🎤 tugmasidan foydalaning (1 GB gacha).",
+                "Oddiy fayllar 20 MB gacha. Qo'shiqdan minus olish uchun menyudagi "
+                "🎹 tugmasidan foydalaning (1 GB gacha).",
                 nav_kb(),
             )
         elif data == "m:city":
@@ -780,7 +790,7 @@ async def menu_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             if tele is None:
                 await anim_edit(
                     qy,
-                    "🎤 Vokal/minus funksiyasi hozir ishlamayapti.\n\n"
+                    "🎹 Minus funksiyasi hozir ishlamayapti.\n\n"
                     "Railway Variables'da API_ID va API_HASH (my.telegram.org dan) bo'lishi va "
                     "telethon o'rnatilgan bo'lishi kerak. Tekshirish: /minuscheck",
                     nav_kb(),
@@ -873,7 +883,7 @@ async def minus_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if tele is None:
         await update.message.reply_text(
-            "🎤 Vokal/minus funksiyasi hozir ishlamayapti.\n"
+            "🎹 Minus funksiyasi hozir ishlamayapti.\n"
             "Railway Variables'da API_ID va API_HASH bo'lishi kerak. Tekshirish: /minuscheck",
             reply_markup=nav_kb(),
         )
@@ -884,25 +894,21 @@ async def minus_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def minuscheck_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """Vokal/minus tizimi nimasi ishlamayotganini ko'rsatadi."""
+    """Minus tizimi nimasi ishlamayotganini ko'rsatadi."""
     msg = await update.message.reply_text("🔎 Tekshirilmoqda...")
     lines = [f"Python: {sys.version.split()[0]}"]
     for tool in ("ffmpeg", "ffprobe"):
         lines.append(f"{tool}: {'✅' if shutil.which(tool) else '❌ topilmadi'}")
+    if shutil.which("ffmpeg"):
+        try:
+            r = await asyncio.to_thread(
+                subprocess.run, ["ffmpeg", "-version"], capture_output=True, text=True, timeout=20
+            )
+            first = (r.stdout.splitlines() or ["?"])[0]
+            lines.append(f"ffmpeg versiyasi: {first[:60]}")
+        except Exception as e:
+            lines.append(f"ffmpeg: ❌ {str(e)[:120]}")
     lines.append(f"Telethon: {'✅ ishlayapti' if tele is not None else '❌ o‘chiq (API_ID/API_HASH?)'}")
-    try:
-        r = await asyncio.to_thread(
-            subprocess.run,
-            [sys.executable, "-c",
-             "import torch, torchaudio, demucs, soundfile; print(torch.__version__, torchaudio.__version__)"],
-            capture_output=True, text=True, timeout=180,
-        )
-        if r.returncode == 0:
-            lines.append(f"torch/demucs: ✅ {r.stdout.strip()}")
-        else:
-            lines.append("torch/demucs: ❌ " + (r.stderr.strip()[-300:] or "xato"))
-    except Exception as e:
-        lines.append(f"torch/demucs: ❌ {str(e)[:200]}")
     try:
         mem = {}
         for ln in open("/proc/meminfo"):
@@ -1829,7 +1835,7 @@ async def handle_binary(update: Update, name: str, data: bytes, caption: str):
 
 async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
-    # Vokal/minus rejimida bu faylni Telethon ishlaydi; bu yerda e'tibor bermaymiz
+    # Minus rejimida bu faylni Telethon ishlaydi; bu yerda e'tibor bermaymiz
     if minus_busy(uid):
         return
     doc = update.message.document
@@ -1840,7 +1846,7 @@ async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if doc.file_size and doc.file_size > TG_MAX_DOWNLOAD:
         hint = ""
         if ext in MINUS_EXTS and tele is not None:
-            hint = "\n\nQo'shiqni vokal/minusga ajratmoqchi bo'lsangiz, menyudan «🎤 Vokal / Minus» tugmasini bosib, faylni qayta yuboring."
+            hint = "\n\nQo'shiqdan minus olmoqchi bo'lsangiz, menyudan «🎹 Minus ajratish» tugmasini bosib, faylni qayta yuboring."
         await update.message.reply_text(
             "Fayl 20 MB dan katta. Oddiy fayllar uchun Telegram botlarga bunday faylni "
             "yuklab olishga ruxsat bermaydi." + hint
@@ -1869,7 +1875,7 @@ async def on_document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # =====================================================================
-#          VOKAL VA MINUS AJRATISH (Demucs + Telethon, 1 GB gacha)
+#          MINUS AJRATISH (ffmpeg, yengil + Telethon, 1 GB gacha)
 # =====================================================================
 class MinusCancelled(Exception):
     pass
@@ -1920,7 +1926,7 @@ class MinusStatus:
 
 
 def minus_busy(uid: int) -> bool:
-    """Foydalanuvchi vokal/minus rejimidami (PTB shu faylni e'tiborsiz qoldirishi uchun)."""
+    """Foydalanuvchi minus rejimidami (PTB shu faylni e'tiborsiz qoldirishi uchun)."""
     if tele is None:
         return False
     if MINUS_WAIT.get(uid, 0) > time.time():
@@ -1946,12 +1952,22 @@ def safe_name(s: str) -> str:
 
 
 def is_media(e) -> bool:
+    """Telethon: audio yoki video fayl (ovozli xabar va dumaloq video emas)."""
     f = e.file
     if not f or e.photo or e.voice or e.video_note:
         return False
     mt = (f.mime_type or "").lower()
     ext = (f.ext or "").lower()
-    return mt.startswith(("audio/", "video/")) or ext in MINUS_EXTS
+    return mt.startswith(("audio/", "video/")) or ext in MINUS_EXTS or ext in VIDEO_EXTS
+
+
+def is_audio(e) -> bool:
+    f = e.file
+    mt = (f.mime_type or "").lower()
+    ext = (f.ext or "").lower()
+    if mt.startswith("video/") or ext in VIDEO_EXTS:
+        return False
+    return mt.startswith("audio/") or ext in MINUS_EXTS
 
 
 async def sub_run(job: MinusJob, *cmd, capture: bool = False) -> bytes:
@@ -1972,18 +1988,19 @@ async def sub_run(job: MinusJob, *cmd, capture: bool = False) -> bytes:
         tail = (err or b"").decode(errors="ignore").strip()[-600:]
         if proc.returncode in (-9, 137):
             raise MinusUserError(
-                "Server xotirasi (RAM) yetmadi va jarayon to'xtatildi.\n"
-                "Railway Variables'ga CHUNK_MIN=2 qo'ying yoki servisga ko'proq RAM bering."
+                "Server xotirasi (RAM) yetmadi va jarayon to'xtatildi. "
+                "Servisga ko'proq RAM bering."
             )
-        raise RuntimeError(f"[{cmd[1] if len(cmd) > 1 else cmd[0]} kod {proc.returncode}] {tail or 'xato matni yoq'}")
+        raise RuntimeError(f"[{cmd[0]} kod {proc.returncode}] {tail or 'xato matni yoq'}")
     return out or b""
 
 
-async def probe_duration(job: MinusJob, path: Path) -> float:
+async def probe_audio(job: MinusJob, path: Path):
+    """(davomiylik_soniya, kanallar_soni) qaytaradi."""
     try:
         out = await sub_run(
             job, "ffprobe", "-v", "error", "-select_streams", "a:0",
-            "-show_entries", "format=duration:stream=codec_type",
+            "-show_entries", "format=duration:stream=codec_type,channels",
             "-of", "default=nw=1", str(path), capture=True,
         )
     except RuntimeError:
@@ -1991,10 +2008,11 @@ async def probe_duration(job: MinusJob, path: Path) -> float:
     text = out.decode(errors="ignore")
     if "codec_type=audio" not in text:
         raise MinusUserError("Faylda audio topilmadi.")
-    m = re.search(r"duration=([\d.]+)", text)
-    if not m:
+    md = re.search(r"duration=([\d.]+)", text)
+    if not md:
         raise MinusUserError("Audio davomiyligini aniqlab bo'lmadi.")
-    return float(m.group(1))
+    mc = re.search(r"channels=(\d+)", text)
+    return float(md.group(1)), (int(mc.group(1)) if mc else 2)
 
 
 async def minus_process(event, job: MinusJob, status_id: int):
@@ -2004,9 +2022,7 @@ async def minus_process(event, job: MinusJob, status_id: int):
     stem = safe_name(Path(name).stem) or "audio"
     ext = f.ext or ".bin"
     work = MINUS_ROOT / job.id
-    chunks_dir, stems_dir, out_dir = work / "chunks", work / "stems", work / "out"
-    for d in (chunks_dir, stems_dir, out_dir):
-        d.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
 
     cancel_kb = InlineKeyboardMarkup([[btn("❌ Bekor qilish", f"x:{job.id}", "danger")]])
     thr = MinusStatus(chat_id, status_id)
@@ -2041,89 +2057,76 @@ async def minus_process(event, job: MinusJob, status_id: int):
         await tele.download_media(event.message, file=str(src), progress_callback=dl_progress)
         job.check()
 
-        # 3) davomiylikni tekshirish
-        dur = await probe_duration(job, src)
+        # 3) davomiylik va kanallarni tekshirish
+        dur, channels = await probe_audio(job, src)
         if dur > MINUS_MAX_SECONDS + 1:
             raise MinusUserError(
                 f"Audio uzunligi {fmt_dur(dur)}. Ruxsat etilgan chegara: {MINUS_MAX_MIN} daqiqa."
             )
-
-        # 4) bo'laklarga bo'lish
-        await thr.set(f"🔧 Tayyorlanmoqda ({fmt_dur(dur)})...", cancel_kb, force=True)
-        await sub_run(
-            job, "ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-ac", "2", "-ar", "44100",
-            "-c:a", "pcm_s16le", "-f", "segment", "-segment_time", str(MINUS_CHUNK_SEC),
-            "-reset_timestamps", "1", str(chunks_dir / "c%03d.wav"),
-        )
-        src.unlink(missing_ok=True)
-        chunks = sorted(p for p in chunks_dir.glob("c*.wav") if p.stat().st_size > 2000)
-        if not chunks:
-            raise MinusUserError("Audioni qayta ishlab bo'lmadi.")
-
-        # 5) Demucs bilan ajratish
-        n = len(chunks)
-        t0 = time.monotonic()
-        vocal_files, minus_files = [], []
-        for i, ch in enumerate(chunks, 1):
-            eta = ""
-            if i > 1:
-                per = (time.monotonic() - t0) / (i - 1)
-                eta = f"\n⏱ Taxminan {fmt_dur(per * (n - i + 1))} qoldi"
-            await thr.set(
-                f"🎚 Vokal va minus ajratilmoqda\n{bar(i - 1, n, 12)} {i - 1}/{n} bo'lak{eta}",
-                cancel_kb, force=True,
+        if channels < 2:
+            raise MinusUserError(
+                "Bu qo'shiq mono (bitta kanalli). Bu usulda vokal chap va o'ng kanal farqi orqali "
+                "olib tashlanadi, shuning uchun mono qo'shiqdan minus chiqmaydi."
             )
-            await sub_run(
-                job, sys.executable, "-m", "demucs", "-n", DEMUCS_MODEL, "--two-stems", "vocals",
-                "--flac", "-d", DEMUCS_DEVICE, "-j", DEMUCS_JOBS, "-o", str(out_dir), str(ch),
-            )
-            res = out_dir / DEMUCS_MODEL / ch.stem
-            v, m = res / "vocals.flac", res / "no_vocals.flac"
-            if not v.exists() or not m.exists():
-                raise RuntimeError("Demucs natija bermadi")
-            v = v.replace(stems_dir / f"v{i:03d}.flac")
-            m = m.replace(stems_dir / f"m{i:03d}.flac")
-            vocal_files.append(v)
-            minus_files.append(m)
-            ch.unlink(missing_ok=True)
-            shutil.rmtree(out_dir / DEMUCS_MODEL, ignore_errors=True)
 
-        # 6) birlashtirish va MP3 ga o'tkazish
-        await thr.set(f"🎼 MP3 tayyorlanmoqda\n{bar(n, n, 12)} {n}/{n}", cancel_kb, force=True)
-        results = []
-        for label, files in (("vokal", vocal_files), ("minus", minus_files)):
-            lst = work / f"{label}.txt"
-            lst.write_text("".join(f"file '{p}'\n" for p in files), encoding="utf-8")
-            out = work / f"{stem}_{label}.mp3"
-            await sub_run(
-                job, "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-                "-c:a", "libmp3lame", "-b:a", MP3_BITRATE, str(out),
-            )
-            results.append((label, out))
-            for p in files:
-                p.unlink(missing_ok=True)
+        # 4) minus tayyorlash (ffmpeg, bir qadamda, oqim bilan: xotira kam ketadi)
+        out = work / f"{stem}_minus.mp3"
+        stop = asyncio.Event()
 
-        # 7) yuborish (katta fayllar Telethon orqali)
-        for label, path in results:
-            title = f"{stem} — {'vokal' if label == 'vokal' else 'minus'}"
-
-            async def up_progress(cur, total, _l=label):
-                job.check()
+        async def ticker():
+            t0, i = time.monotonic(), 0
+            while not stop.is_set():
                 await thr.set(
-                    f"📤 Yuborilmoqda: {_l}\n{bar(cur, total, 12)} {cur * 100 // max(total, 1)}%",
-                    cancel_kb,
+                    f"{SPIN[i % len(SPIN)]} Minus tayyorlanmoqda ({fmt_dur(dur)})\n"
+                    f"⏱ {fmt_dur(time.monotonic() - t0)} o'tdi",
+                    cancel_kb, force=True,
                 )
+                i += 1
+                try:
+                    await asyncio.wait_for(stop.wait(), 3)
+                except asyncio.TimeoutError:
+                    pass
 
-            await tele.send_file(
-                chat_id,
-                str(path),
-                caption=("🎤 Faqat vokal (ovoz)" if label == "vokal" else "🎹 Minus (musiqa, vokalsiz)")
-                + f"\n⏱ {fmt_dur(dur)}",
-                attributes=[DocumentAttributeAudio(duration=int(dur), title=title, performer="Vokal/Minus")],
-                progress_callback=up_progress,
+        tick = asyncio.create_task(ticker())
+        try:
+            try:
+                await sub_run(
+                    job, "ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn",
+                    "-filter_complex", MINUS_FILTER_HQ.format(hz=BASS_HZ), "-map", "[out]",
+                    "-c:a", "libmp3lame", "-b:a", MP3_BITRATE, "-ar", "44100", str(out),
+                )
+            except RuntimeError as e:
+                log.warning("HQ filtr ishlamadi, oddiy filtr bilan urinaman: %s", str(e)[:200])
+                await sub_run(
+                    job, "ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn",
+                    "-af", MINUS_FILTER_SIMPLE,
+                    "-c:a", "libmp3lame", "-b:a", MP3_BITRATE, "-ar", "44100", str(out),
+                )
+        finally:
+            stop.set()
+            await tick
+        src.unlink(missing_ok=True)
+        job.check()
+        if not out.exists() or out.stat().st_size < 1000:
+            raise MinusUserError("Minus tayyorlab bo'lmadi.")
+
+        # 5) yuborish (katta fayl Telethon orqali)
+        async def up_progress(cur, total):
+            job.check()
+            await thr.set(
+                f"📤 Yuborilmoqda\n{bar(cur, total, 12)} {cur * 100 // max(total, 1)}%",
+                cancel_kb,
             )
-            path.unlink(missing_ok=True)
-        await thr.set("✅ Tayyor! Yana qo'shiq ajratish uchun menyudan 🎤 tugmasini bosing.", nav_kb(), force=True)
+
+        await tele.send_file(
+            chat_id,
+            str(out),
+            caption=f"🎹 Minus (vokalsiz musiqa)\n⏱ {fmt_dur(dur)}\nℹ️ Natija taxminiy (ffmpeg usuli)",
+            attributes=[DocumentAttributeAudio(duration=int(dur), title=f"{stem} — minus", performer="Minus")],
+            progress_callback=up_progress,
+        )
+        out.unlink(missing_ok=True)
+        await thr.set("✅ Tayyor! Yana qo'shiq uchun menyudan 🎹 tugmasini bosing.", nav_kb(), force=True)
 
     except MinusCancelled:
         await thr.set("❌ Bekor qilindi.", nav_kb(), force=True)
@@ -2144,15 +2147,19 @@ async def minus_process(event, job: MinusJob, status_id: int):
 
 
 async def tele_on_media(event):
-    """Telethon: foydalanuvchi 🎤 tugmasini bosgandan keyin yuborgan audio/video faylni ushlaydi."""
+    """Telethon: foydalanuvchi 🎹 tugmasini bosgandan keyin yuborgan audio faylni ushlaydi."""
     uid = event.sender_id
     if uid in minus_active:
         MINUS_RECENT[uid] = time.time()
         await event.reply("⏳ Avvalgi faylingiz hali ishlanmoqda. Tugashini kuting yoki «Bekor qilish» tugmasini bosing.")
         return
     if MINUS_WAIT.get(uid, 0) < time.time():
-        return  # vokal rejimi so'ralmagan, oddiy bot o'zi hal qiladi
+        return  # minus rejimi so'ralmagan, oddiy bot o'zi hal qiladi
     MINUS_RECENT[uid] = time.time()
+
+    if not is_audio(event):
+        await event.reply("⚠️ Videodan emas, audio fayl (MP3, M4A, WAV...) yuboring.")
+        return
 
     f = event.file
     if f.size and f.size > MINUS_MAX_BYTES:
@@ -2188,25 +2195,12 @@ async def minus_cancel_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await qy.answer("Bekor qilinmoqda...")
 
 
-async def prefetch_demucs():
-    """Modelni oldindan yuklab qo'yadi (birinchi fayl tezroq boshlanishi uchun)."""
-    try:
-        await asyncio.to_thread(
-            subprocess.run,
-            [sys.executable, "-c", f"from demucs.pretrained import get_model; get_model('{DEMUCS_MODEL}')"],
-            check=True, capture_output=True,
-        )
-        log.info("Demucs modeli tayyor: %s", DEMUCS_MODEL)
-    except Exception as e:
-        log.warning("Demucs modelini oldindan yuklab bo'lmadi: %s", str(e)[:200])
-
-
 async def post_init(app):
     global tele, PTB_BOT, minus_slot
     PTB_BOT = app.bot
     minus_slot = asyncio.Semaphore(1)
     if not MINUS_READY:
-        log.info("Vokal/minus o'chiq (API_ID, API_HASH yoki telethon yo'q)")
+        log.info("Minus o'chiq (API_ID, API_HASH yoki telethon yo'q)")
         return
     try:
         MINUS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -2218,10 +2212,9 @@ async def post_init(app):
             events.NewMessage(incoming=True, func=lambda e: e.is_private and is_media(e)),
         )
         tele = t
-        asyncio.create_task(prefetch_demucs())
-        log.info("Vokal/minus yoqildi: %s MB, %s daqiqa", MINUS_MAX_MB, MINUS_MAX_MIN)
+        log.info("Minus yoqildi: %s MB, %s daqiqa", MINUS_MAX_MB, MINUS_MAX_MIN)
     except Exception:
-        log.exception("Telethon ishga tushmadi, vokal/minus o'chiq")
+        log.exception("Telethon ishga tushmadi, minus o'chiq")
         tele = None
 
 
@@ -2600,27 +2593,4 @@ def main():
     app.add_handler(CommandHandler("image", image_cmd))
     app.add_handler(CommandHandler("tts", tts_cmd))
     app.add_handler(CommandHandler("voice", voice_cmd))
-    app.add_handler(CommandHandler("emotion", emotion_cmd))
-    app.add_handler(CommandHandler("minus", minus_cmd))
-    app.add_handler(CommandHandler("minuscheck", minuscheck_cmd))
-    app.add_handler(CommandHandler("city", city_cmd))
-    app.add_handler(CommandHandler("myid", myid_cmd))
-    # Admin
-    app.add_handler(CommandHandler("admin", admin_cmd))
-    app.add_handler(CommandHandler("cancel", cancel_cmd))
-    app.add_handler(CommandHandler("user", user_cmd))
-    app.add_handler(CommandHandler("find", find_cmd))
-    app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^adm:"))
-    app.add_handler(CallbackQueryHandler(minus_cancel_cb, pattern=r"^x:"))
-    app.add_handler(CallbackQueryHandler(menu_cb, pattern=r"^(m|v|e|t):"))
-
-    app.add_handler(MessageHandler(filters.PHOTO, on_photo))
-    app.add_handler(MessageHandler(filters.VOICE, on_voice))
-    app.add_handler(MessageHandler(filters.Document.ALL, on_document))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
-    log.info("Bot ishga tushdi. Adminlar: %s, baza: %s", sorted(ADMIN_IDS), DB_PATH)
-    app.run_polling()
-
-
-if __name__ == "__main__":
-    main()
+    app.add_hand
