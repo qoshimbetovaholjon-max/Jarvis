@@ -2580,4 +2580,47 @@ def main():
     app = (
         ApplicationBuilder()
         .token(TELEGRAM_TOKEN)
-        .concurrent_updates(True)  # uzoq jaray
+        .concurrent_updates(True)  # uzoq jarayon paytida bot boshqa xabarlarga ham javob beradi
+        .read_timeout(120)
+        .write_timeout(120)
+        .connect_timeout(30)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
+    # Har bir xabarni qayd qilish (boshqa handlerlardan oldin)
+    app.add_handler(MessageHandler(filters.ALL, track), group=-1)
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("menu", menu_cmd))
+    app.add_handler(CommandHandler("help", help_cmd))
+    app.add_handler(CommandHandler("reset", reset))
+    app.add_handler(CommandHandler("persona", persona))
+    app.add_handler(CommandHandler("model", model_cmd))
+    app.add_handler(CommandHandler("image", image_cmd))
+    app.add_handler(CommandHandler("tts", tts_cmd))
+    app.add_handler(CommandHandler("voice", voice_cmd))
+    app.add_handler(CommandHandler("emotion", emotion_cmd))
+    app.add_handler(CommandHandler("minus", minus_cmd))
+    app.add_handler(CommandHandler("minuscheck", minuscheck_cmd))
+    app.add_handler(CommandHandler("city", city_cmd))
+    app.add_handler(CommandHandler("myid", myid_cmd))
+    # Admin
+    app.add_handler(CommandHandler("admin", admin_cmd))
+    app.add_handler(CommandHandler("cancel", cancel_cmd))
+    app.add_handler(CommandHandler("user", user_cmd))
+    app.add_handler(CommandHandler("find", find_cmd))
+    app.add_handler(CallbackQueryHandler(admin_cb, pattern=r"^adm:"))
+    app.add_handler(CallbackQueryHandler(minus_cancel_cb, pattern=r"^x:"))
+    app.add_handler(CallbackQueryHandler(menu_cb, pattern=r"^(m|v|e|t):"))
+
+    app.add_handler(MessageHandler(filters.PHOTO, on_photo))
+    app.add_handler(MessageHandler(filters.VOICE, on_voice))
+    app.add_handler(MessageHandler(filters.Document.ALL, on_document))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
+    log.info("Bot ishga tushdi. Adminlar: %s, baza: %s", sorted(ADMIN_IDS), DB_PATH)
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
