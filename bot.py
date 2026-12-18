@@ -175,6 +175,9 @@ MINUS_MAX_BYTES = MINUS_MAX_MB * 1024 * 1024
 MINUS_MAX_SECONDS = MINUS_MAX_MIN * 60
 BASS_HZ = int(os.getenv("BASS_HZ", "150"))              # shu chastotadan pastini (bas) saqlaydi
 MP3_BITRATE = os.getenv("MP3_BITRATE", "320k")
+AIR_HZ = int(os.getenv("AIR_HZ", "10000"))              # shundan yuqorisini (tarelka, havo) asl holida qaytaradi
+AIR_GAIN = float(os.getenv("AIR_GAIN", "0.5"))
+MINUS_TARGET_LUFS = os.getenv("MINUS_LUFS", "-14")      # natija balandligi
 MINUS_MAX_QUEUE = int(os.getenv("MAX_QUEUE", "10"))
 MINUS_ROOT = Path(os.getenv("WORK_DIR", "/tmp/minus"))
 TELE_SESSION = os.getenv("SESSION_PATH", "/tmp/minus_session")
@@ -185,24 +188,31 @@ MINUS_EXTS = {
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".3gp", ".ts"}
 
 # ---------- Minus filtrlari (512 MB RAM uchun yengil, oqimli ishlov) ----------
-# Markaziy kanalni (odatda bosh vokal joylashgan) olib tashlaydi.
-# Eslatma: stereo markazida joylashgan cholg'ular ham kamayishi mumkin.
+# Ko'p diapazonli usul (vokal markazda bo'ladi):
+#  1) Past chastotalar (bas, kik) asl holida saqlanadi: oddiy "markazni olish" ularni o'chirib yuborardi.
+#  2) O'rta diapazonda markaziy kanal (bosh vokal) -36 dB gacha bosiladi, stereo kengligi saqlanadi.
+#  3) Yuqori chastotalar (tarelka, havo) qisman asl holida qaytariladi: tovush "bo'g'iq" bo'lmaydi.
+#  4) Balandlik tekislanadi (loudnorm bir o'tishda, xotira kam ketadi).
+# Hammasi bitta oqimda, fayl butunlay xotiraga yuklanmaydi.
 MINUS_FILTER_HQ = (
-    "[0:a]aformat=channel_layouts=stereo,asplit=2[x][y];"
-    "[x]pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1,"
-    "highpass=f={hz},afftdn=nr=3:nf=-45,volume=1.6[s];"
-    "[y]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,"
-    "lowpass=f={hz}[m];"
-    "[s][m]amix=inputs=2:normalize=0,"
-    "alimiter=limit=0.95:level=0[out]"
+    "[0:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=3[o1][o2][o3];"
+    f"[o1]lowpass=f={BASS_HZ}:poles=2[bass];"
+    f"[o2]highpass=f={BASS_HZ}:poles=2,"
+    f"lowpass=f={AIR_HZ}:poles=2,"
+    "stereotools=mlev=0.015625:slev=1.0[mid];"
+    f"[o3]highpass=f={AIR_HZ}:poles=2,volume={AIR_GAIN}[air];"
+    "[bass][mid][air]amix=inputs=3:duration=longest:dropout_transition=0,volume=3,"
+    f"loudnorm=I={MINUS_TARGET_LUFS}:TP=-1.5:LRA=11,"
+    "aresample=44100,alimiter=limit=0.95:level=0[out]"
 )
-# Zaxira: markaziy kanalni ayirish + yengil chastota cheklovi.
-# HQ shovqin filtri mavjud bo'lmasa ham minus tayyorlashga urinadi.
+
+# Zaxira: eski ffmpeg versiyalarida ham ishlaydi (markaziy kanalni ayirish + bas saqlash).
 MINUS_FILTER_SIMPLE = (
-    "aformat=channel_layouts=stereo,"
-    "pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c0-0.5*c1,"
-    "highpass=f=35,lowpass=f=16000,"
-    "alimiter=limit=0.95:level=0"
+    "[0:a]aresample=44100,aformat=channel_layouts=stereo,asplit=2[o1][o2];"
+    f"[o1]lowpass=f={BASS_HZ}[bass];"
+    f"[o2]highpass=f={BASS_HZ},pan=stereo|c0=0.5*c0-0.5*c1|c1=0.5*c1-0.5*c0[mid];"
+    "[bass][mid]amix=inputs=2:duration=longest,volume=2,"
+    "alimiter=limit=0.95:level=0[out]"
 )
 
 MEDIA_MIME = {
@@ -2147,6 +2157,26 @@ async def probe_audio(job: MinusJob, path: Path):
     return float(md.group(1)), (int(mc.group(1)) if mc else 2)
 
 
+async def check_fake_stereo(job: MinusJob, path: Path) -> bool:
+    """Chap va o'ng kanal deyarli bir xil bo'lsa (soxta stereo) True qaytaradi: minus chiqmaydi."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-nostdin", "-v", "info", "-t", "90", "-i", str(path), "-vn",
+            "-af", "aformat=channel_layouts=stereo,pan=mono|c0=c0-c1,volumedetect",
+            "-f", "null", "-",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+        job.proc = proc
+        _, err = await proc.communicate()
+        job.proc = None
+    except Exception:
+        return False
+    if job.cancelled:
+        raise MinusCancelled()
+    m = re.search(r"max_volume:\s*(-?[\d.]+)\s*dB", (err or b"").decode(errors="ignore"))
+    return bool(m) and float(m.group(1)) < -55
+
+
 async def minus_process(event, job: MinusJob, status_id: int):
     f = event.file
     chat_id = event.chat_id
@@ -2201,6 +2231,12 @@ async def minus_process(event, job: MinusJob, status_id: int):
                 "olib tashlanadi, shuning uchun mono qo'shiqdan minus chiqmaydi."
             )
 
+        if await check_fake_stereo(job, src):
+            raise MinusUserError(
+                "Bu qo'shiqda chap va o'ng kanal deyarli bir xil (soxta stereo), "
+                "shuning uchun bu usulda vokalni ajratib bo'lmaydi."
+            )
+
         # 4) minus tayyorlash (ffmpeg, bir qadamda, oqim bilan: xotira kam ketadi)
         out = work / f"{stem}_minus.mp3"
         stop = asyncio.Event()
@@ -2224,9 +2260,9 @@ async def minus_process(event, job: MinusJob, status_id: int):
             try:
                 await sub_run(
                     job, "ffmpeg", "-y", "-v", "error",
-                    "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
+                    "-nostdin", "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
                     "-i", str(src), "-vn",
-                    "-af", MINUS_FILTER_HQ,
+                    "-filter_complex", MINUS_FILTER_HQ, "-map", "[out]",
                     "-c:a", "libmp3lame", "-threads", "1",
                     "-b:a", MP3_BITRATE, "-ar", "44100", "-ac", "2", str(out),
                 )
@@ -2234,9 +2270,9 @@ async def minus_process(event, job: MinusJob, status_id: int):
                 log.warning("HQ filtr ishlamadi, oddiy filtr bilan urinaman: %s", str(e)[:200])
                 await sub_run(
                     job, "ffmpeg", "-y", "-v", "error",
-                    "-threads", "1", "-filter_threads", "1",
+                    "-nostdin", "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
                     "-i", str(src), "-vn",
-                    "-af", MINUS_FILTER_SIMPLE,
+                    "-filter_complex", MINUS_FILTER_SIMPLE, "-map", "[out]",
                     "-c:a", "libmp3lame", "-threads", "1",
                     "-b:a", MP3_BITRATE, "-ar", "44100", "-ac", "2", str(out),
                 )
@@ -2543,8 +2579,8 @@ async def run_broadcast(bot, status_msg, from_chat: int, mid: int):
         await status_msg.edit_text(
             "✅ Xabar yuborildi\n\n"
             f"{bar(1, 1)} 100%\n"
-            f"Jami: {total}\nYetkazildi: {ok}\nBotni bloklaganlar: {blocked}\nXato: {fail}",
-            reply_markup=back_kb(),
+            f"Jami: {total}\nYetkazildi: {ok}\nBotni bl          reply_markup=back_kb(),
+        reply_markup=back_kb(),
         )
     except Exception:
         pass
