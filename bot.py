@@ -21,6 +21,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 import anime
 import db
 import kino
+import web
 from db import money
 
 BUILDER_TOKEN = os.environ["BUILDER_TOKEN"]
@@ -200,6 +201,24 @@ async def start(m: Message, command: CommandObject, state: FSMContext):
             db.save()
             await notify(m.bot, ref, f"🎉 Yangi referal! Hisobingizga {money(bonus)} qo'shildi.")
     await m.answer(WELCOME, reply_markup=menu(uid))
+
+
+@menu_r.message(Command("panel"))
+async def web_panel(m: Message, state: FSMContext):
+    await state.clear()
+    link = web.login_link(m.from_user.id)
+    if not link:
+        return await m.answer(
+            "🌐 Veb panel manzili sozlanmagan.\n"
+            "Railway → Settings → Networking → <b>Generate Domain</b> bosing (yoki PUBLIC_URL o'zgaruvchisini yozing)."
+        )
+    db.user(m.from_user.id)
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🌐 Veb panelni ochish", url=link)
+    await m.answer(
+        "🌐 <b>Veb panel</b>\n\nHavola 10 daqiqa amal qiladi va faqat bir marta ishlaydi.",
+        reply_markup=kb.as_markup(),
+    )
 
 
 @menu_r.message(Command("cancel"))
@@ -868,6 +887,8 @@ async def main():
     bot = Bot(BUILDER_TOKEN, default=HTML)
     wd = asyncio.create_task(watchdog(bot))  # noqa: F841
     jv = asyncio.create_task(run_jarvis())  # noqa: F841
+    web.setup(bot, ADMINS, start_child, stop_child, TOKEN_RE)
+    await web.start()
     await dp.start_polling(bot)
 
 
