@@ -1,6 +1,6 @@
 """Veb panel: foydalanuvchi kabineti va admin paneli (aiohttp).
 
-Kirish: builder botda /panel yuboriladi -> bir martalik havola (10 daqiqa) -> cookie sessiya.
+Kirish: builder botda /panel yuboriladi -> har kimga shaxsiy doimiy havola -> cookie sessiya.
 """
 import asyncio
 import html
@@ -22,10 +22,9 @@ log = logging.getLogger("web")
 esc = html.escape
 
 CTX: dict = {}      # setup() to'ldiradi: bot, admins, start_child, stop_child, token_re, me
-LOGIN: dict = {}    # bir martalik token -> (uid, muddat)
 SESS: dict = {}     # sid -> {"uid", "csrf", "exp"}
 
-SESSION_TTL = int(os.environ.get("SESSION_DAYS", "365")) * 86400   # kirgandan keyin necha kun eslab qoladi
+SESSION_TTL = int(os.environ.get("SESSION_DAYS", "90")) * 86400   # kirgandan keyin necha kun eslab qoladi
 SESS_FILE = db.DATA_DIR / "sessions.json"
 _last_save = 0.0
 
@@ -103,8 +102,8 @@ form{margin:0}
 
 LOGIN_HELP = (
     '<div class="card"><h3>🔐 Kirish</h3>'
-    "<p>Telegramdagi builder botga <b>/panel</b> yuboring. Bot sizga bir martalik havola beradi "
-    "(10 daqiqa amal qiladi). Shu havola orqali kirasiz.</p></div>"
+    "<p>Telegramdagi builder botga <b>/panel</b> yuboring. Bot sizga <b>shaxsiy doimiy havola</b> beradi. "
+    "Har kim o'z paneliga o'z havolasi orqali kiradi.</p></div>"
 )
 ADMIN_TABS = (
     '<div class="tabs"><a href="/admin">📊 Umumiy</a><a href="/admin/bots">🤖 Botlar</a>'
@@ -122,16 +121,29 @@ def base_url() -> str:
     return url
 
 
+def user_key(uid: int) -> str:
+    """Har bir foydalanuvchining shaxsiy doimiy kaliti (bazada saqlanadi)."""
+    u = db.user(uid)
+    if not u.get("web_key"):
+        u["web_key"] = secrets.token_urlsafe(32)
+        db.save()
+    return u["web_key"]
+
+
+def reset_key(uid: int) -> None:
+    """Havolani yangilaydi: eski havola va eski sessiyalar ishlamay qoladi."""
+    db.user(uid)["web_key"] = secrets.token_urlsafe(32)
+    for sid in [k for k, v in SESS.items() if v["uid"] == uid]:
+        del SESS[sid]
+    db.save()
+    _save_sessions()
+
+
 def login_link(uid: int):
     base = base_url()
     if not base:
         return None
-    now = time.time()
-    for k in [k for k, (_, exp) in LOGIN.items() if exp < now]:
-        del LOGIN[k]
-    token = secrets.token_urlsafe(24)
-    LOGIN[token] = (uid, now + 600)
-    return f"{base}/login?t={token}"
+    return f"{base}/login?k={uid}.{user_key(uid)}"
 
 
 def current(request):
@@ -171,7 +183,6 @@ def render(request, s, title: str, body: str):
         nav = '<a href="/">🏠 Kabinet</a><a href="/topup">💳 Pul kiritish</a>'
         if s["uid"] in CTX["admins"]:
             nav += '<a href="/admin">⚙️ Admin</a>'
-        nav += f'<form method="post" action="/logout">{csrf(s)}<button class="link">Chiqish</button></form>'
     doc = (
         '<!doctype html><html lang="uz"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -192,7 +203,7 @@ def auth(admin: bool = False):
                 raise web.HTTPForbidden(text="Ruxsat yo'q")
             if request.method == "POST":
                 form = await request.post()
-                if not secrets.compare_digest(str(form.get("csrf", "")), s["csrf"]):
+                if not secrets.compare_digest(str(form.get("csrf", "")).encode(), s["csrf"].encode()):
                     raise web.HTTPForbidden(text="CSRF xatosi. Sahifani yangilab qayta urinib ko'ring.")
                 return await fn(request, s, form)
             return await fn(request, s)
@@ -213,26 +224,24 @@ def money_(n) -> str:
     return esc(money(n))
 
 
-# ---------------- Kirish / chiqish ----------------
+# ---------------- Kirish ----------------
 async def login(request):
-    t = request.query.get("t", "")
-    item = LOGIN.pop(t, None)
-    if not item or item[1] < time.time():
-        return render(request, None, "Kirish", '<div class="card">❌ Havola eskirgan yoki ishlatilgan.</div>' + LOGIN_HELP)
+    k = request.query.get("k", "")
+    uid_s, _, secret = k.partition(".")
+    u = db.data["users"].get(uid_s) if uid_s.isdigit() else None
+    ok = bool(u and secret and secrets.compare_digest(str(u.get("web_key", "")).encode(), secret.encode()))
+    if not ok:
+        if current(request):  # allaqachon kirgan bo'lsa, kabinetga o'tkazamiz
+            raise web.HTTPSeeOther("/")
+        return render(
+            request, None, "Kirish",
+            '<div class="card">❌ Havola noto\'g\'ri yoki yangilangan.</div>' + LOGIN_HELP,
+        )
     sid = secrets.token_urlsafe(32)
-    SESS[sid] = {"uid": item[0], "csrf": secrets.token_urlsafe(16), "exp": time.time() + SESSION_TTL}
+    SESS[sid] = {"uid": int(uid_s), "csrf": secrets.token_urlsafe(16), "exp": time.time() + SESSION_TTL}
     _save_sessions()
     resp = web.HTTPSeeOther("/")
     resp.set_cookie("sid", sid, httponly=True, samesite="Lax", secure=base_url().startswith("https"), max_age=SESSION_TTL)
-    raise resp
-
-
-@auth()
-async def logout(request, s, form):
-    SESS.pop(request.cookies.get("sid", ""), None)
-    _save_sessions()
-    resp = web.HTTPSeeOther("/")
-    resp.del_cookie("sid")
     raise resp
 
 
@@ -618,7 +627,6 @@ def make_app() -> web.Application:
     app.add_routes([
         web.get("/health", health),
         web.get("/login", login),
-        web.post("/logout", logout),
         web.get("/", index),
         web.post("/bot/create", bot_create),
         web.post("/bot/extend", bot_extend),
