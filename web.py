@@ -24,7 +24,7 @@ esc = html.escape
 CTX: dict = {}      # setup() to'ldiradi: bot, admins, start_child, stop_child, token_re, me
 SESS: dict = {}     # sid -> {"uid", "csrf", "exp"}
 
-SESSION_TTL = int(os.environ.get("SESSION_DAYS", "90")) * 86400   # kirgandan keyin necha kun eslab qoladi
+SESSION_TTL = int(os.environ.get("SESSION_DAYS", "99999")) * 86400   # kirgandan keyin necha kun eslab qoladi
 SESS_FILE = db.DATA_DIR / "sessions.json"
 _last_save = 0.0
 
