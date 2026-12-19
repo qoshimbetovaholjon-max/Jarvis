@@ -27,13 +27,13 @@ TOKEN_RE = r"^\d{6,}:[\w-]{30,}$"
 HTML = DefaultBotProperties(parse_mode=ParseMode.HTML)
 TYPES = {"kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot")}
 
-BTN_NEW = "🤖 Bot yaratish"
-BTN_MY = "📂 Botlarim"
-BTN_TOPUP = "💳 Pul kiritish"
-BTN_ACC = "👤 Hisobim"
-BTN_REF = "👥 Referal"
-BTN_HELP = "📖 Qo'llanma"
-BTN_SUP = "🛟 Qo'llab-quvvatlash"
+BTN_NEW = "🚀 Bot yaratish"
+BTN_MY = "📦 Botlarim"
+BTN_TOPUP = "💎 Pul kiritish"
+BTN_ACC = "👤 Mening hisobim"
+BTN_REF = "🎁 Referal"
+BTN_HELP = "📚 Qo'llanma"
+BTN_SUP = "🆘 Yordam markazi"
 BTN_ADMIN = "⚙️ Admin panel"
 
 
@@ -172,7 +172,7 @@ WELCOME = (
     "• <b>Tezkorlik:</b> tayyor shablon, bir zumda ishga tushadi.\n"
     "• <b>Qulaylik:</b> barcha botlar bir joydan boshqariladi.\n"
     "• <b>Ishonchlilik:</b> server doim ishlab turadi.\n\n"
-    "👇 Boshlash uchun menyudan tanlang:"
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯\n\n👇 <b>Kerakli bo'limni tanlang:</b>"
 )
 
 
