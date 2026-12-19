@@ -1,4 +1,4 @@
-"""Bot yasovchi platforma: Kino bot va Anime bot shablonlari, balans, referal, admin panel."""
+"""Bot yasovchi bot: Kino bot va Anime bot shablonlari, balans, referal, admin panel."""
 import asyncio
 import html
 import logging
@@ -204,19 +204,25 @@ async def start(m: Message, command: CommandObject, state: FSMContext):
 
 
 @menu_r.message(Command("panel"))
-async def web_panel(m: Message, state: FSMContext):
+async def web_panel(m: Message, command: CommandObject, state: FSMContext):
     await state.clear()
-    link = web.login_link(m.from_user.id)
+    uid = m.from_user.id
+    note = ""
+    if (command.args or "").strip().lower() in ("yangi", "reset", "new"):
+        web.reset_key(uid)
+        note = "🔄 Havola yangilandi, eskisi endi ishlamaydi.\n\n"
+    link = web.login_link(uid)
     if not link:
         return await m.answer(
             "🌐 Veb panel manzili sozlanmagan.\n"
             "Railway → Settings → Networking → <b>Generate Domain</b> bosing (yoki PUBLIC_URL o'zgaruvchisini yozing)."
         )
-    db.user(m.from_user.id)
     kb = InlineKeyboardBuilder()
     kb.button(text="🌐 Veb panelni ochish", url=link)
     await m.answer(
-        "🌐 <b>Veb panel</b>\n\nHavola 10 daqiqa amal qiladi va faqat bir marta ishlaydi.",
+        note + "🌐 <b>Veb panel</b>\n\n"
+        "Bu faqat <b>sizga</b> tegishli doimiy havola. Hech kimga bermang!\n"
+        "Yangilash (eskisi o'chadi): <code>/panel yangi</code>",
         reply_markup=kb.as_markup(),
     )
 
