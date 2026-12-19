@@ -13,7 +13,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-BUILDER_TOKEN = os.environ["9268629223:AAERZnkkgGCPK13hJu4ILah_uN0ZQ2YDyPw"]
+BUILDER_TOKEN = os.environ["BUILDER_TOKEN"]
 PROVIDER_TOKEN = os.environ.get("PROVIDER_TOKEN", "398062629:TEST:999999999_F91D8F69C042267444B74CC0B3C747757EB0E065")  # BotFather > Payments (Click/Payme)
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "7461154638").split(",") if x.strip()}
 
