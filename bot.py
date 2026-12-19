@@ -32,10 +32,14 @@ TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,}$")
 # ---------------- Shablonlar ----------------
 # Har bir shablon: nom, tavsif, handler-builder funksiyasi. Child bot shablon bo'yicha ishlaydi.
 TEMPLATES = {
-    "kino_code": {"title": "🎬 Kodli kino bot", "desc": "Kod yozsa, kino yuboradi."},
-    "inline_kino": {"title": "🔎 Inline kino", "desc": "Istalgan chatda @botname nom bilan qidirish."},
-    "dumaloq": {"title": "⭕ Dumaloq video bot", "desc": "Video yuborsangiz, dumaloq video qaytaradi."},
+    "kino": {"title": "🎬 Kino bot", "desc": "Kino katalogi, qidiruv va sevimlilar."},
+    "anime": {"title": "🇯🇵 Anime bot", "desc": "Anime katalogi, qidiruv va sevimlilar."},
+    "ai": {"title": "🤖 AI bot", "desc": "Savollarga sun'iy intellekt javob beradi."},
 }
+
+
+def tpl_title(key: str) -> str:
+    return TEMPLATES.get(key, {}).get("title", key)
 
 # ---------------- Ma'lumotlar bazasi ----------------
 def db():
@@ -162,30 +166,15 @@ def cancel_kb():
 
 
 # ---------------- Child botlar (ishga tushirish) ----------------
+from child_app import make_child_app
+
 RUNNING: dict[int, Application] = {}   # bot_user_id -> Application
 
 
-def make_child_app(token: str, template: str) -> Application:
-    app = Application.builder().token(token).build()
-
-    async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        await update.message.reply_text(f"👋 Salom! Bu bot «{TEMPLATES[template]['title']}» shabloni asosida ishlaydi.")
-
-    async def fallback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        if template == "kino_code" and update.message.text and update.message.text.strip().isdigit():
-            await update.message.reply_text("🎬 Kod qabul qilindi. Kino tez orada qo'shiladi.")
-        else:
-            await update.message.reply_text("Buyruqni tushunmadim. /start ni bosing.")
-
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, fallback))
-    return app
-
-
-async def start_child(token: str, bot_user_id: int, template: str):
+async def start_child(token: str, bot_user_id: int, template: str, owner_id: int):
     if bot_user_id in RUNNING:
         return
-    app = make_child_app(token, template)
+    app = make_child_app(token, template, owner_id, bot_user_id)
     await app.initialize()
     await app.start()
     await app.updater.start_polling(drop_pending_updates=True)
@@ -204,7 +193,7 @@ async def stop_child(bot_user_id: int):
 async def restore_children():
     for row in load_active_children():
         try:
-            await start_child(decrypt_token(row["token_enc"]), row["bot_user_id"], row["template"])
+            await start_child(decrypt_token(row["token_enc"]), row["bot_user_id"], row["template"], row["owner_id"])
         except Exception:
             log.exception("child bot tiklanmadi: %s", row["bot_user_id"])
 
@@ -251,7 +240,7 @@ async def on_menu_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not rows:
             await update.message.reply_text("Hozircha botlaringiz yo'q. «🤖 Bot yaratish» ni bosing.")
             return
-        lines = [f"• @{r['username']} — {TEMPLATES[r['template']]['title']}" for r in rows]
+        lines = [f"• @{r['username']} — {tpl_title(r['template'])}" for r in rows]
         await update.message.reply_text("📂 Botlaringiz:\n" + "\n".join(lines))
     elif text == "ℹ️ Qo'llanma":
         await update.message.reply_text(WELCOME)
@@ -316,7 +305,7 @@ async def handle_token(update: Update, ctx: ContextTypes.DEFAULT_TYPE, text: str
     template = ctx.user_data.get("template")
     save_child(uid, template, username, bot_user_id, text)
     try:
-        await start_child(text, bot_user_id, template)
+        await start_child(text, bot_user_id, template, uid)
         status = "✅ Bot ishga tushdi."
     except Exception:
         log.exception("child start")
