@@ -1,4 +1,4 @@
-"""Bot yasovchi bot: Kino bot va Anime bot shablonlari, balans, referal, admin panel."""
+"""Bot yasovchi platforma: Kino bot va Anime bot shablonlari, balans, referal, admin panel."""
 import asyncio
 import html
 import logging
@@ -217,6 +217,7 @@ async def web_panel(m: Message, command: CommandObject, state: FSMContext):
             "🌐 Veb panel manzili sozlanmagan.\n"
             "Railway → Settings → Networking → <b>Generate Domain</b> bosing (yoki PUBLIC_URL o'zgaruvchisini yozing)."
         )
+    await web.set_menu_button(m.bot, uid)
     kb = InlineKeyboardBuilder()
     kb.button(text="🌐 Veb panelni ochish", url=link)
     await m.answer(
@@ -883,10 +884,26 @@ async def run_jarvis():
         await asyncio.sleep(delay)
 
 
+# ----- Pastki "Veb panel" tugmasi: har kimga o'zining shaxsiy paneli -----
+_menu_done: set = set()
+_bg: set = set()
+
+
+async def ensure_web_button(handler, event, data):
+    u = event.from_user
+    if u and event.chat.type == "private" and u.id not in _menu_done:
+        _menu_done.add(u.id)
+        t = asyncio.create_task(web.set_menu_button(event.bot, u.id))
+        _bg.add(t)
+        t.add_done_callback(_bg.discard)
+    return await handler(event, data)
+
+
 # ================= Ishga tushirish =================
 async def main():
     logging.basicConfig(level=logging.INFO)
     dp = Dispatcher(storage=MemoryStorage())
+    dp.message.outer_middleware(ensure_web_button)
     dp.include_router(menu_r)  # menyu tugmalari doim birinchi
     dp.include_router(admin_r)
     dp.include_router(flow_r)
