@@ -15,7 +15,7 @@ import sqlite3
 import time
 from contextlib import closing
 
-from cryptography.fernet import Fernet, InvalidToken as FernetInvalid
+from cryptography.fernet import Fernet
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, Update
 from telegram.error import InvalidToken, TelegramError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
@@ -61,10 +61,34 @@ def init_db():
         c.commit()
 
 
+KEY_PATH = os.getenv("BUILDER_KEY_PATH", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "builder.key"))
+_fernet_cache: Fernet | None = None
+
+
+def load_or_create_key() -> str:
+    """BUILDER_KEY env berilgan bo'lsa shuni oladi. Aks holda kalit faylidan o'qiydi,
+    fayl yo'q bo'lsa yangi kalit yaratib, faylga yozadi (faqat egasi o'qiy oladi)."""
+    if FERNET_KEY:
+        return FERNET_KEY
+    if os.path.exists(KEY_PATH):
+        with open(KEY_PATH, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+    key = Fernet.generate_key().decode()
+    os.makedirs(os.path.dirname(os.path.abspath(KEY_PATH)), exist_ok=True)
+    fd = os.open(KEY_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key)
+    log.warning("Yangi shifrlash kaliti yaratildi: %s. Bu faylni yo'qotmang!", KEY_PATH)
+    return key
+
+
 def fernet() -> Fernet:
-    if not FERNET_KEY:
-        raise SystemExit("BUILDER_KEY o'rnatilmagan (Fernet.generate_key())")
-    return Fernet(FERNET_KEY.encode())
+    global _fernet_cache
+    if _fernet_cache is None:
+        _fernet_cache = Fernet(load_or_create_key().encode())
+    return _fernet_cache
 
 
 def save_child(owner_id, template, username, bot_user_id, token) -> int:
@@ -312,7 +336,7 @@ def build_app() -> Application:
     if not BUILDER_TOKEN:
         raise SystemExit("BUILDER_TOKEN o'rnatilmagan")
     init_db()
-    fernet()  # kalit borligini darhol tekshiramiz
+    fernet()  # kalit tayyorligini darhol tekshiramiz (yo'q bo'lsa yaratadi)
     app = Application.builder().token(BUILDER_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("cancel", cmd_cancel))
