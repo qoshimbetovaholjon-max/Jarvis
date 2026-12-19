@@ -100,6 +100,11 @@ form{margin:0}
 .cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 """
 
+TG_SCRIPT = (
+    '<script src="https://telegram.org/js/telegram-web-app.js"></script>'
+    "<script>try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}</script>"
+)
+
 LOGIN_HELP = (
     '<div class="card"><h3>🔐 Kirish</h3>'
     "<p>Telegramdagi builder botga <b>/panel</b> yuboring. Bot sizga <b>shaxsiy doimiy havola</b> beradi. "
@@ -146,6 +151,21 @@ def login_link(uid: int):
     return f"{base}/login?k={uid}.{user_key(uid)}"
 
 
+async def set_menu_button(bot, uid: int):
+    """Chatdagi pastki tugmani shu foydalanuvchining shaxsiy veb paneliga bog'laydi."""
+    link = login_link(uid)
+    if not link or not link.startswith("https://"):
+        return
+    from aiogram.types import MenuButtonWebApp, WebAppInfo
+
+    try:
+        await bot.set_chat_menu_button(
+            chat_id=uid, menu_button=MenuButtonWebApp(text="🌐 Veb panel", web_app=WebAppInfo(url=link))
+        )
+    except Exception:
+        log.warning("Menyu tugmasini o'rnatib bo'lmadi (uid=%s)", uid)
+
+
 def current(request):
     s = SESS.get(request.cookies.get("sid", ""))
     if s and s["exp"] > time.time():
@@ -188,7 +208,7 @@ def render(request, s, title: str, body: str):
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{esc(title)}</title><style>{CSS}</style></head><body>"
         f"<header><b>🤖 Bot platforma</b><nav>{nav}</nav></header>"
-        f"<main>{flash}{body}</main></body></html>"
+        f"<main>{flash}{body}</main>" + TG_SCRIPT + "</body></html>"
     )
     return web.Response(text=doc, content_type="text/html")
 
@@ -241,7 +261,8 @@ async def login(request):
     SESS[sid] = {"uid": int(uid_s), "csrf": secrets.token_urlsafe(16), "exp": time.time() + SESSION_TTL}
     _save_sessions()
     resp = web.HTTPSeeOther("/")
-    resp.set_cookie("sid", sid, httponly=True, samesite="Lax", secure=base_url().startswith("https"), max_age=SESSION_TTL)
+    secure = base_url().startswith("https")
+    resp.set_cookie("sid", sid, httponly=True, samesite="None" if secure else "Lax", secure=secure, max_age=SESSION_TTL)
     raise resp
 
 
@@ -611,7 +632,7 @@ async def admin_settings_save(request, s, form):
 
 # ---------------- Server ----------------
 async def _headers(request, response):
-    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'self' https://*.telegram.org https://web.telegram.org"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"
