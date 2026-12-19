@@ -4,6 +4,7 @@ Kirish: builder botda /panel yuboriladi -> bir martalik havola (10 daqiqa) -> co
 """
 import asyncio
 import html
+import json
 import logging
 import os
 import re
@@ -23,6 +24,38 @@ esc = html.escape
 CTX: dict = {}      # setup() to'ldiradi: bot, admins, start_child, stop_child, token_re, me
 LOGIN: dict = {}    # bir martalik token -> (uid, muddat)
 SESS: dict = {}     # sid -> {"uid", "csrf", "exp"}
+
+SESSION_TTL = int(os.environ.get("SESSION_DAYS", "365")) * 86400   # kirgandan keyin necha kun eslab qoladi
+SESS_FILE = db.DATA_DIR / "sessions.json"
+_last_save = 0.0
+
+
+def _save_sessions():
+    """Sessiyalar diskka yoziladi: server qayta ishga tushsa ham foydalanuvchi chiqib ketmaydi."""
+    global _last_save
+    _last_save = time.time()
+    now = time.time()
+    live = {k: v for k, v in SESS.items() if v["exp"] > now}
+    try:
+        tmp = SESS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(live), "utf-8")
+        tmp.replace(SESS_FILE)
+    except Exception:
+        log.exception("Sessiyalarni saqlab bo'lmadi")
+
+
+def _load_sessions():
+    try:
+        if SESS_FILE.exists():
+            now = time.time()
+            for k, v in json.loads(SESS_FILE.read_text("utf-8")).items():
+                if v.get("exp", 0) > now:
+                    SESS[k] = v
+    except Exception:
+        log.exception("Sessiyalarni o'qib bo'lmadi")
+
+
+_load_sessions()
 
 KINDS = {"kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot")}
 NUM = {
@@ -104,7 +137,9 @@ def login_link(uid: int):
 def current(request):
     s = SESS.get(request.cookies.get("sid", ""))
     if s and s["exp"] > time.time():
-        s["exp"] = time.time() + 12 * 3600
+        s["exp"] = time.time() + SESSION_TTL
+        if time.time() - _last_save > 600:
+            _save_sessions()
         return s
     return None
 
@@ -185,15 +220,17 @@ async def login(request):
     if not item or item[1] < time.time():
         return render(request, None, "Kirish", '<div class="card">❌ Havola eskirgan yoki ishlatilgan.</div>' + LOGIN_HELP)
     sid = secrets.token_urlsafe(32)
-    SESS[sid] = {"uid": item[0], "csrf": secrets.token_urlsafe(16), "exp": time.time() + 12 * 3600}
+    SESS[sid] = {"uid": item[0], "csrf": secrets.token_urlsafe(16), "exp": time.time() + SESSION_TTL}
+    _save_sessions()
     resp = web.HTTPSeeOther("/")
-    resp.set_cookie("sid", sid, httponly=True, samesite="Lax", secure=base_url().startswith("https"), max_age=12 * 3600)
+    resp.set_cookie("sid", sid, httponly=True, samesite="Lax", secure=base_url().startswith("https"), max_age=SESSION_TTL)
     raise resp
 
 
 @auth()
 async def logout(request, s, form):
     SESS.pop(request.cookies.get("sid", ""), None)
+    _save_sessions()
     resp = web.HTTPSeeOther("/")
     resp.del_cookie("sid")
     raise resp
