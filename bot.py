@@ -23,8 +23,8 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("builder")
 
-BUILDER_TOKEN = os.getenv("BUILDER_TOKEN")
-FERNET_KEY = os.getenv("BUILDER_KEY")          # Fernet.generate_key() natijasi
+BUILDER_TOKEN = os.getenv("TELEGRAM_TOKEN", "9268629223:AAFrGCQ8iaVcip2xx2oUP26lijZ5y0kcNz4")
+FERNET_KEY = os.getenv("BUILDER_KEY", "")          # Fernet.generate_key() natijasi
 DB_PATH = os.getenv("DB_PATH", "builder.db")
 MAX_BOTS_PER_USER = int(os.getenv("MAX_BOTS_PER_USER", "3"))
 TOKEN_RE = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{30,}$")
