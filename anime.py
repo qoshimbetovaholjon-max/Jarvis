@@ -12,13 +12,14 @@ from common import bot_rec, is_admin, rows_of
 PER_PAGE=20
 class A(StatesGroup):
     code=State(); poster=State(); title=State(); desc=State(); video=State(); epnum=State(); addcode=State(); delcode=State()
+    channel=State(); postcode=State()
 def menu(b,uid):
     rows=[[KeyboardButton(text='🔍 Qidirish'),KeyboardButton(text='🔥 Top animelar')],[KeyboardButton(text='📚 Barcha animelar')]]
     if is_admin(b,uid): rows.append([KeyboardButton(text='⚙️ Admin panel')])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True)
 def panel(b):
     eps=sum(len(x['episodes']) for x in b['animes'].values()); kb=InlineKeyboardBuilder()
-    kb.button(text='➕ Anime qoʻshish',callback_data='a:add'); kb.button(text='🎞 Qism qoʻshish',callback_data='a:ep'); kb.button(text='🗑 Anime oʻchirish',callback_data='a:del'); common.common_buttons(kb); kb.adjust(2)
+    kb.button(text='➕ Anime qoʻshish',callback_data='a:add'); kb.button(text='🎞 Qism qoʻshish',callback_data='a:ep'); kb.button(text='🗑 Anime oʻchirish',callback_data='a:del'); kb.button(text='📡 Kanalni sozlash',callback_data='a:channel'); kb.button(text='📣 Kanalga post',callback_data='a:post'); common.common_buttons(kb); kb.adjust(2)
     return (f'⚙️ <b>ANIME BOT — boshqaruv</b>\n\n🎌 Animelar: {len(b["animes"])}\n🎞 Qismlar: {eps}\n👥 Foydalanuvchilar: {len(b["users"])}',kb.as_markup())
 def card(code,a): return f'🎌 <b>{html.escape(a["title"])}</b>\n\n{html.escape(a.get("desc",""))}\n\n🔢 Kod: <code>{code}</code>\n🎞 Qismlar: {len(a["episodes"])}\n👁 Koʻrishlar: {a["views"]}'
 def ep_markup(code,episodes,page=0):
@@ -44,6 +45,73 @@ async def show(bot,chat_id,b,code):
 def build(token):
     dp=Dispatcher(storage=MemoryStorage()); ar=Router(); only_admin=lambda e:bool(e.from_user) and is_admin(bot_rec(token),e.from_user.id)
     ar.message.filter(only_admin); ar.callback_query.filter(only_admin); common.add_admin(ar,token,panel)
+
+    @ar.callback_query(F.data=='a:channel')
+    async def set_channel(c,state):
+        await state.set_state(A.channel)
+        await c.message.answer(
+            "📡 Post joylanadigan kanal username yoki ID sini yuboring.\n"
+            "Masalan: @my_anime_channel yoki -1001234567890\n\n"
+            "Bot kanalga administrator qilib qoʻshilgan va post yuborish huquqiga ega boʻlishi kerak."
+        )
+        await c.answer()
+
+    @ar.message(A.channel,F.text)
+    async def save_channel(m,state):
+        channel=m.text.strip()
+        if not (channel.startswith('@') or channel.startswith('-100') or channel.lstrip('-').isdigit()):
+            return await m.answer("Kanalni @username yoki -100... ID ko'rinishida yuboring.")
+        b=bot_rec(token)
+        try:
+            chat=await m.bot.get_chat(channel)
+            me=await m.bot.get_me()
+            member=await m.bot.get_chat_member(chat.id, me.id)
+            if member.status not in ("administrator", "creator"):
+                return await m.answer("Botga kanalda administrator huquqini bering va qayta urinib ko'ring.")
+        except Exception as e:
+            return await m.answer(
+                "❌ Kanalga ulanish amalga oshmadi. Bot kanalga qoʻshilganini tekshiring.\n"
+                f"<code>{html.escape(str(e)[:250])}</code>"
+            )
+        b['channel']=str(chat.id)
+        db.save()
+        await state.clear()
+        await m.answer(f"✅ Kanal saqlandi: <code>{chat.id}</code>\nEndi «📣 Kanalga post» tugmasidan foydalaning.")
+
+    @ar.callback_query(F.data=='a:post')
+    async def start_post(c,state):
+        b=bot_rec(token)
+        if not b.get('channel'):
+            await c.message.answer("Avval «📡 Kanalni sozlash» orqali kanalni ulang.")
+            return await c.answer()
+        await state.set_state(A.postcode)
+        await c.message.answer("📣 Kanalga joylanadigan anime kodini yuboring:")
+        await c.answer()
+
+    @ar.message(A.postcode,F.text)
+    async def publish_anime(m,state):
+        b=bot_rec(token)
+        code=m.text.strip()
+        a=b['animes'].get(code)
+        if not a:
+            return await m.answer("❌ Bunday anime kodi topilmadi. Kodni qayta yuboring yoki /cancel.")
+        if not a.get('episodes'):
+            return await m.answer("Bu animega hali qism qoʻshilmagan.")
+        try:
+            caption=card(code,a)
+            markup=ep_markup(code,a['episodes'])
+            if a.get('poster'):
+                sent=await m.bot.send_photo(b['channel'],a['poster'],caption=caption,reply_markup=markup)
+            else:
+                sent=await m.bot.send_message(b['channel'],caption,reply_markup=markup)
+        except Exception as e:
+            return await m.answer(
+                "❌ Kanalga post yuborilmadi. Bot kanal administratori ekanini va "
+                "post yuborish huquqi borligini tekshiring.\n"
+                f"<code>{html.escape(str(e)[:300])}</code>"
+            )
+        await state.clear()
+        await m.answer(f"✅ <b>{html.escape(a['title'])}</b> kanalingizga joylandi.\n🆔 Post ID: <code>{sent.message_id}</code>")
     @ar.callback_query(F.data=='a:add')
     async def add(c,state): await state.set_state(A.code); await c.message.answer('🔢 Yangi anime uchun takrorlanmagan kodni yuboring.\nBekor: /cancel'); await c.answer()
     @ar.message(A.code,F.text)
