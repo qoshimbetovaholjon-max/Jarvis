@@ -1,4 +1,4 @@
-"""Bot yasovchi platforma: Kino, Anime, Referat, Mafia va DEMO chek botlari."""
+"""Bot yasovchi platforma: Kino bot va Anime bot shablonlari, balans, referal, admin panel."""
 import asyncio
 import html
 import logging
@@ -19,10 +19,13 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 import anime
 import db
 import kino
-import referat
-import mafia
-import demo_check
 from db import money
+
+# Qoʻshimcha botlar uchun Google Gemini (google-genai paketi)
+try:
+    from google import genai
+except Exception:
+    genai = None
 
 BUILDER_TOKEN = os.environ["BUILDER_TOKEN"]
 ADMINS = {int(x) for x in os.environ.get("ADMIN_IDS", "7461154638").split(",") if x.strip()}
@@ -30,9 +33,17 @@ TOKEN_RE = r"^\d{6,}:[\w-]{30,}$"
 HTML = DefaultBotProperties(parse_mode=ParseMode.HTML)
 TYPES = {
     "kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot"),
-    "referat": ("📚", "Referat bot"), "mafia": ("🕵️", "Mafia bot"),
-    "demo_check": ("🧾", "Chek DEMO bot"),
+    "referat": ("📚", "Referat bot"), "mafia": ("🎭", "Mafia bot"),
+    "demo": ("🧾", "Demo chek bot"),
 }
+DEFAULT_PRICES = {"kino": 30000, "anime": 40000, "referat": 35000, "mafia": 25000, "demo": 15000}
+def bot_price(settings: dict, kind: str) -> int:
+    return int(settings.get(f"price_{kind}", DEFAULT_PRICES.get(kind, 0)))
+
+# db.py eski bo'lsa ham yangi botlar narxini shu faylning o'zida ta'minlaymiz.
+for _kind, _price in DEFAULT_PRICES.items():
+    db.S().setdefault(f"price_{_kind}", _price)
+db.save()
 
 BTN_NEW = "➕ Yangi bot"
 BTN_MY = "🤖 Botlarim"
@@ -70,6 +81,97 @@ def icon(b: dict) -> str:
 
 
 # ================= Yaratilgan botlarni ishga tushirish =================
+
+class ExtraBot:
+    """Yangi bot turlari uchun Dispatcher quruvchi yengil shablon."""
+
+def build_extra_bot(kind: str) -> Dispatcher:
+    dp = Dispatcher(storage=MemoryStorage())
+    router = Router()
+    sessions: dict[int, set[int]] = {}
+
+    @router.message(CommandStart())
+    async def extra_start(m: Message):
+        if kind == "referat":
+            await m.answer("📚 Referat botiga xush kelibsiz! Mavzu va kerakli tilni yozing. Masalan: 'Quyosh tizimi, o'zbek tilida'.")
+        elif kind == "mafia":
+            await m.answer("🎭 Mafia o'yini guruhda o'ynaladi. Guruhga qo'shing: /mafia — xona ochish, /join — qo'shilish, /startgame — o'yinni boshlash.")
+        else:
+            await m.answer("🧾 DEMO CHEK YARATUVCHI\nBu bot faqat namuna ko'rsatadi. Haqiqiy to'lov tasdig'i yoki foydalanish mumkin bo'lgan chek yaratmaydi. /demo buyrug'ini yuboring.")
+
+    if kind == "referat":
+        @router.message(F.text & ~F.text.startswith("/"))
+        async def make_report(m: Message):
+            api_key = os.getenv("GEMINI_API_KEY", "").strip()
+            if not api_key:
+                return await m.answer("⚠️ Gemini API kaliti topilmadi. Railway → Variables bo'limiga GEMINI_API_KEY qo'shing.")
+            if genai is None:
+                return await m.answer("⚠️ google-genai kutubxonasi o'rnatilmagan. requirements.txt ga google-genai qo'shing.")
+            wait = await m.answer("⏳ Referat tayyorlanmoqda...")
+            try:
+                client = genai.Client(api_key=api_key)
+                prompt = (
+                    "Write a well-structured educational report in the same language as the user's request. "
+                    "If the user names a language, use that language. Include title, introduction, 3-5 sections, "
+                    "conclusion and a short list of suggested sources. Do not invent exact citations. "
+                    "Make it original, clear and age-appropriate. Topic/request: " + m.text.strip()
+                )
+                result = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model="gemini-3.5-flash-lite",
+                    contents=prompt,
+                )
+                answer = (getattr(result, "text", None) or "").strip()
+                if not answer:
+                    answer = "Javob bo'sh qaytdi. Mavzuni boshqacha yozib ko'ring."
+                # Telegram xabar chegarasi
+                for i in range(0, len(answer), 3900):
+                    await m.answer(answer[i:i+3900])
+                await wait.delete()
+            except Exception as e:
+                logging.exception("Gemini referat xatosi")
+                await wait.edit_text("❌ Referat yaratishda xatolik. API kaliti, model nomi va limitlarni tekshiring.\n" + html.escape(str(e)[:700]))
+
+    elif kind == "mafia":
+        @router.message(Command("mafia"))
+        async def mafia_room(m: Message):
+            if m.chat.type == "private":
+                return await m.answer("Bu buyruqni guruhda ishlating.")
+            sessions[m.chat.id] = {m.from_user.id}
+            await m.answer("🎭 Mafia xonasi ochildi! O'yinchilar /join orqali qo'shilsin. Kamida 4 kishi kerak.")
+        @router.message(Command("join"))
+        async def mafia_join(m: Message):
+            if m.chat.id not in sessions:
+                return await m.answer("Avval /mafia buyrug'i bilan xona oching.")
+            sessions[m.chat.id].add(m.from_user.id)
+            await m.answer(f"✅ {html.escape(m.from_user.full_name)} qo'shildi. O'yinchilar: {len(sessions[m.chat.id])}")
+        @router.message(Command("startgame"))
+        async def mafia_start_game(m: Message):
+            players = sessions.get(m.chat.id)
+            if not players:
+                return await m.answer("Avval /mafia buyrug'i bilan xona oching.")
+            if len(players) < 4:
+                return await m.answer("O'yinni boshlash uchun kamida 4 o'yinchi kerak.")
+            await m.answer("🎭 O'yin boshlandi! Moderator rollarni ishtirokchilarga alohida va xavfsiz tarzda taqsimlashi mumkin. Ushbu oddiy versiyada rollar avtomatik tarqatilmaydi.")
+
+    else:  # demo chek bot
+        @router.message(Command("demo"))
+        async def demo_receipt(m: Message):
+            await m.answer(
+                "<b>══════ DEMO / NAMUNA ══════</b>\n"
+                "🧾 TEST HUJJATI — HAQIQIY CHEK EMAS\n"
+                "Holat: NAMUNA\nSumma: 0 so'm\nTranzaksiya: DEMO-000000\n"
+                "Sana: faqat sinov uchun\n\n"
+                "<b>Bu hujjat to'lovni tasdiqlamaydi va moliyaviy dalil sifatida ishlatilmaydi.</b>"
+            )
+        @router.message(F.text & ~F.text.startswith("/"))
+        async def demo_help(m: Message):
+            await m.answer("Demo namuna olish uchun /demo yuboring. Haqiqiy chek yoki soxta to'lov tasdig'i yaratilmaydi.")
+
+    dp.include_router(router)
+    return dp
+
+
 tasks: dict[str, asyncio.Task] = {}
 
 
@@ -79,10 +181,15 @@ def is_running(token: str) -> bool:
 
 async def run_child(token: str):
     b = db.data["bots"][token]
-    module = {"kino": kino, "anime": anime, "referat": referat, "mafia": mafia, "demo_check": demo_check}[b["type"]]
+    kind = b["type"]
+    module = kino if kind == "kino" else anime if kind == "anime" else None
     bot = Bot(token, default=HTML)
     try:
-        await module.build(token).start_polling(bot, handle_signals=False)
+        if module:
+            dp = module.build(token)
+        else:
+            dp = build_extra_bot(kind)
+        await dp.start_polling(bot, handle_signals=False)
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -111,7 +218,7 @@ async def watchdog(bot: Bot):
                 if b.get("blocked"):
                     stop_child(token)
                     continue
-                price = s[f"price_{b['type']}"]
+                price = bot_price(s, b["type"])
                 owner = db.user(b["owner"])
                 if b["expires"] <= now:
                     if owner["balance"] >= price:
@@ -178,7 +285,7 @@ menu_r = Router()
 
 WELCOME = (
     "🤖 <b>Bot yasash platformasiga xush kelibsiz!</b>\n\n"
-    "Bu yerda o'zingizga kerakli Telegram botni bir necha daqiqada yaratasiz: Kino, Anime, Referat, Mafia yoki DEMO chek.\n\n"
+    "Bu yerda o'z <b>Kino bot</b> yoki <b>Anime bot</b>ingizni bir necha daqiqada yaratasiz.\n\n"
     "🚀 <b>Nega aynan biz?</b>\n"
     "• <b>Tezkorlik:</b> tayyor shablon, bir zumda ishga tushadi.\n"
     "• <b>Qulaylik:</b> barcha botlar bir joydan boshqariladi.\n"
@@ -218,21 +325,21 @@ async def new_bot(m: Message, state: FSMContext):
     await state.clear()
     s = db.S()
     kb = InlineKeyboardBuilder()
-    kb.button(text=f"🎬 Kino bot · {money(s['price_kino'])}", callback_data="new:kino")
-    kb.button(text=f"🎌 Anime bot · {money(s['price_anime'])}", callback_data="new:anime")
-    kb.button(text=f"📚 Referat bot · {money(s['price_referat'])}", callback_data="new:referat")
-    kb.button(text=f"🕵️ Mafia bot · {money(s['price_mafia'])}", callback_data="new:mafia")
-    kb.button(text=f"🧾 Chek DEMO bot · {money(s['price_demo_check'])}", callback_data="new:demo_check")
+    kb.button(text=f"🎬 Kino bot · {money(bot_price(s, 'kino'))}", callback_data="new:kino")
+    kb.button(text=f"🎌 Anime bot · {money(bot_price(s, 'anime'))}", callback_data="new:anime")
+    kb.button(text=f"📚 Referat bot · {money(bot_price(s, 'referat'))}", callback_data="new:referat")
+    kb.button(text=f"🎭 Mafia bot · {money(bot_price(s, 'mafia'))}", callback_data="new:mafia")
+    kb.button(text=f"🧾 Demo chek bot · {money(bot_price(s, 'demo'))}", callback_data="new:demo")
     kb.button(text="⬅️ Bekor qilish", callback_data="new:cancel")
     kb.adjust(1)
     await m.answer(
         "🚀 <b>Yangi bot yaratish</b>\n\n"
         "Shablonni tanlang:\n\n"
         "🎬 <b>Kino bot:</b> kino kodi yoki nomi bilan qidiruv, top kinolar, majburiy obuna, admin panel.\n"
-        "🎌 <b>Anime bot:</b> poster, tavsif, qismlar, kanalga post, majburiy obuna.\n"
-        "📚 <b>Referat bot:</b> Gemini AI orqali barcha tillarda referat va DOCX fayl.\n"
-        "🕵️ <b>Mafia bot:</b> guruhda rollar, bosqichlar va ovoz berish.\n"
-        "🧾 <b>Chek DEMO bot:</b> faqat DEMO belgili namuna chek.\n\n"
+        "🎌 <b>Anime bot:</b> poster, tavsif va qismlar.\n"
+        "📚 <b>Referat bot:</b> Gemini AI yordamida turli tillarda referat yozadi.\n"
+        "🎭 <b>Mafia bot:</b> guruhda Mafia o'yinini tashkil qiladi.\n"
+        "🧾 <b>Demo chek bot:</b> faqat DEMO deb belgilangan namuna yaratadi.\n\n"
         f"🎁 Dastlabki <b>{s['trial_days']} kun bepul</b>, keyin {s['period_days']} kunlik narx balansdan yechiladi.",
         reply_markup=kb.as_markup(),
     )
@@ -291,9 +398,9 @@ async def guide(m: Message, state: FSMContext):
         "📖 <b>Qo'llanma</b>\n\n"
         "1️⃣ @BotFather ga kirib, /newbot orqali yangi bot oching va tokenni oling.\n"
         f"2️⃣ «{BTN_NEW}» → shablonni tanlang → tokenni yuboring.\n"
-        "3️⃣ Botingizga kirib /admin yozing va bot turiga mos boshqaruvdan foydalaning.\n\n"
+        "3️⃣ Botingizga kirib /admin yozing: kino yoki anime qo'shing, majburiy obuna va adminlarni sozlang.\n\n"
         f"💰 Dastlabki {s['trial_days']} kun bepul. Keyin har {s['period_days']} kunda narx hisobingizdan "
-        "avtomatik yechiladi. Aniq narxlar yangi bot tanlash oynasida ko'rsatiladi.\n"
+        f"avtomatik yechiladi (Kino: {money(bot_price(s, 'kino'))}, Anime: {money(bot_price(s, 'anime'))}, Referat: {money(bot_price(s, 'referat'))}, Mafia: {money(bot_price(s, 'mafia'))}, Demo: {money(bot_price(s, 'demo'))}).\n"
         f"Hisob yetarli bo'lmasa bot to'xtaydi; to'ldirsangiz avtomatik qayta ishga tushadi."
     )
 
@@ -327,7 +434,7 @@ def bot_card(b: dict):
         f"Turi: {name}\n"
         f"Holat: {icon(b)}\n"
         f"📅 Muddat: {db.date(b['expires'])} gacha\n"
-        f"💰 Narx: {money(s['price_' + b['type']])} / {s['period_days']} kun\n"
+        f"💰 Narx: {money(bot_price(s, b['type']))} / {s['period_days']} kun\n"
         f"👥 Foydalanuvchilar: {len(b['users'])}"
     )
     kb = InlineKeyboardBuilder()
@@ -395,7 +502,7 @@ async def got_token(m: Message, state: FSMContext):
         f"✅ {emoji} <b>@{me.username}</b> tayyor!\n\n"
         f"🎁 Bepul muddat: {db.date(b['expires'])} gacha.\n\n"
         f"Endi @{me.username} ga kiring va <b>/admin</b> yozing: "
-        f"{('kinolarni' if kind == 'kino' else 'animelarni' if kind == 'anime' else 'bot imkoniyatlaridan foydalanishni')} boshlang.",
+        f"{'kinolarni' if kind == 'kino' else 'animelarni'} qo'shing.",
         reply_markup=menu(m.from_user.id),
     )
 
@@ -421,7 +528,7 @@ async def ext_cb(c: CallbackQuery):
     if not b or b["owner"] != c.from_user.id:
         return await c.answer("Topilmadi", show_alert=True)
     s = db.S()
-    price = s[f"price_{b['type']}"]
+    price = bot_price(s, b["type"])
     u = db.user(c.from_user.id)
     if u["balance"] < price:
         return await c.answer(
@@ -527,8 +634,8 @@ NUM = {
     "price_kino": "🎬 Kino bot narxi",
     "price_anime": "🎌 Anime bot narxi",
     "price_referat": "📚 Referat bot narxi",
-    "price_mafia": "🕵️ Mafia bot narxi",
-    "price_demo_check": "🧾 Chek DEMO bot narxi",
+    "price_mafia": "🎭 Mafia bot narxi",
+    "price_demo": "🧾 Demo chek bot narxi",
     "period_days": "📅 Davr (kun)",
     "trial_days": "🎁 Sinov (kun)",
     "max_bots": "🤖 Bot limiti",
@@ -554,9 +661,9 @@ def admin_panel():
     kb.button(text="💎 VIP boshqaruvi", callback_data="adm:vip")
     kb.button(text="🎬 Kino adminlari", callback_data="adm:kind:kino")
     kb.button(text="🎌 Anime adminlari", callback_data="adm:kind:anime")
-    kb.button(text="📚 Referat adminlari", callback_data="adm:kind:referat")
-    kb.button(text="🕵️ Mafia adminlari", callback_data="adm:kind:mafia")
-    kb.button(text="🧾 DEMO chek adminlari", callback_data="adm:kind:demo_check")
+    kb.button(text="📚 Referat botlari", callback_data="adm:kind:referat")
+    kb.button(text="🎭 Mafia botlari", callback_data="adm:kind:mafia")
+    kb.button(text="🧾 Demo botlari", callback_data="adm:kind:demo")
     kb.adjust(2)
     return "⚙️ <b>Boshqaruv paneli</b>\n\n" + "\n".join(lines), kb.as_markup()
 
@@ -574,8 +681,8 @@ async def a_panel(m: Message, state: FSMContext):
     kb = ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="📊 Statistika"), KeyboardButton(text="📋 Botlar")],
         [KeyboardButton(text="💎 VIP boshqaruvi"), KeyboardButton(text="🎬 Kino adminlari")],
-        [KeyboardButton(text="🎌 Anime adminlari"), KeyboardButton(text="📚 Referat adminlari")],
-        [KeyboardButton(text="🕵️ Mafia adminlari"), KeyboardButton(text="🧾 DEMO chek adminlari")],
+        [KeyboardButton(text="🎌 Anime adminlari"), KeyboardButton(text="📚 Referat botlari")],
+        [KeyboardButton(text="🎭 Mafia botlari"), KeyboardButton(text="🧾 Demo botlari")],
         [KeyboardButton(text="⚙️ Sozlamalar")],
         [KeyboardButton(text="⬅️ Asosiy menyu")]
     ], resize_keyboard=True)
@@ -595,8 +702,8 @@ async def admin_stats_keyboard(m: Message):
         f"🎬 Kino botlar: {sum(b['type']=='kino' for b in bots)}\n"
         f"🎌 Anime botlar: {sum(b['type']=='anime' for b in bots)}\n"
         f"📚 Referat botlar: {sum(b['type']=='referat' for b in bots)}\n"
-        f"🕵️ Mafia botlar: {sum(b['type']=='mafia' for b in bots)}\n"
-        f"🧾 Chek DEMO botlar: {sum(b['type']=='demo_check' for b in bots)}\n"
+        f"🎭 Mafia botlar: {sum(b['type']=='mafia' for b in bots)}\n"
+        f"🧾 Demo botlar: {sum(b['type']=='demo' for b in bots)}\n"
         f"🟢 Faol botlar: {sum(active(b) for b in bots)}\n"
         f"💳 Kutilayotgan toʻlovlar: {pending}\n💰 Jami tushum: {money(db.data['revenue'])}")
 
@@ -610,7 +717,7 @@ async def admin_bots_keyboard(m: Message):
 async def admin_vip_keyboard(m: Message):
     kb = InlineKeyboardBuilder()
     for b in list(db.data["bots"].values())[-50:]:
-        kb.button(text=f"{TYPES[b['type']][0]} @{b['username']}", callback_data=f"avbot:{b['username']}")
+        kb.button(text=f"{'🎬' if b['type']=='kino' else '🎌'} @{b['username']}", callback_data=f"avbot:{b['username']}")
     kb.adjust(1)
     await m.answer("VIP beriladigan botni tanlang:", reply_markup=kb.as_markup())
 
@@ -622,17 +729,14 @@ async def admin_kino_keyboard(m: Message):
 async def admin_anime_keyboard(m: Message):
     await m.answer("🎌 Anime botlarining admin, statistika, foydalanuvchi va majburiy obuna boshqaruvi har bir Anime botining ⚙️ Admin panelida mavjud.")
 
-@admin_r.message(F.text == "📚 Referat adminlari")
-async def admin_referat_keyboard(m: Message):
-    await m.answer("📚 Referat bot adminlari va foydalanuvchilari har bir Referat botining /admin panelida boshqariladi.")
-
-@admin_r.message(F.text == "🕵️ Mafia adminlari")
-async def admin_mafia_keyboard(m: Message):
-    await m.answer("🕵️ Mafia bot sozlamalari har bir Mafia botining /admin panelida boshqariladi.")
-
-@admin_r.message(F.text == "🧾 DEMO chek adminlari")
-async def admin_demo_keyboard(m: Message):
-    await m.answer("🧾 DEMO chek botining foydalanuvchi statistikasi /admin panelida ko'rsatiladi. Bot faqat DEMO belgili namuna yaratadi.")
+@admin_r.message(F.text == "📚 Referat botlari")
+@admin_r.message(F.text == "🎭 Mafia botlari")
+@admin_r.message(F.text == "🧾 Demo botlari")
+async def admin_extra_bots_keyboard(m: Message):
+    kind = {"📚 Referat botlari": "referat", "🎭 Mafia botlari": "mafia", "🧾 Demo botlari": "demo"}[m.text]
+    found = [b for b in db.data["bots"].values() if b["type"] == kind]
+    lines = [f"{icon(b)} @{b['username']}" for b in found]
+    await m.answer(TYPES[kind][1] + "\n\n" + ("\n".join(lines) if lines else "Hozircha yo'q."))
 
 @admin_r.message(F.text == "⚙️ Sozlamalar")
 async def admin_settings_keyboard(m: Message):
@@ -656,9 +760,6 @@ async def a_stats(c: CallbackQuery):
         f"👥 Foydalanuvchilar: {len(db.data['users'])}\n"
         f"🎬 Kino botlar: {sum(b['type'] == 'kino' for b in bots)}\n"
         f"🎌 Anime botlar: {sum(b['type'] == 'anime' for b in bots)}\n"
-        f"📚 Referat botlar: {sum(b['type'] == 'referat' for b in bots)}\n"
-        f"🕵️ Mafia botlar: {sum(b['type'] == 'mafia' for b in bots)}\n"
-        f"🧾 Chek DEMO botlar: {sum(b['type'] == 'demo_check' for b in bots)}\n"
         f"🟢 Faol: {sum(active(b) for b in bots)}\n"
         f"💳 Kutilayotgan to'lovlar: {pending}\n"
         f"💰 Jami kiritilgan: {money(db.data['revenue'])}"
@@ -788,7 +889,7 @@ async def a_vip_start(c: CallbackQuery, state: FSMContext):
         return await c.answer("Hali botlar yaratilmagan", show_alert=True)
     kb = InlineKeyboardBuilder()
     for token, b in bots[-50:]:
-        kb.button(text=f"{TYPES[b['type']][0]} @{b['username']}", callback_data=f"avbot:{b['username']}")
+        kb.button(text=f"{'🎬' if b['type']=='kino' else '🎌'} @{b['username']}", callback_data=f"avbot:{b['username']}")
     kb.button(text="⬅️ Orqaga", callback_data="adm:home"); kb.adjust(1)
     await c.message.edit_text("💎 VIP beriladigan botni tanlang:", reply_markup=kb.as_markup())
     await c.answer()
