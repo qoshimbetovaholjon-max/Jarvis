@@ -36,7 +36,7 @@ TYPES = {
     "referat": ("📚", "Referat bot"), "mafia": ("🎭", "Mafia bot"),
     "demo": ("🧾", "Demo chek bot"),
 }
-DEFAULT_PRICES = {"kino": 30000, "anime": 40000, "referat": 35000, "mafia": 25000, "demo": 15000}
+DEFAULT_PRICES = {"kino": 20000, "anime": 25000, "referat": 35000, "mafia": 15000, "demo": 25000}
 def bot_price(settings: dict, kind: str) -> int:
     return int(settings.get(f"price_{kind}", DEFAULT_PRICES.get(kind, 0)))
 
@@ -340,7 +340,8 @@ async def new_bot(m: Message, state: FSMContext):
         "📚 <b>Referat bot:</b> Gemini AI yordamida turli tillarda referat yozadi.\n"
         "🎭 <b>Mafia bot:</b> guruhda Mafia o'yinini tashkil qiladi.\n"
         "🧾 <b>Demo chek bot:</b> faqat DEMO deb belgilangan namuna yaratadi.\n\n"
-        f"🎁 Dastlabki <b>{s['trial_days']} kun bepul</b>, keyin {s['period_days']} kunlik narx balansdan yechiladi.",
+        f"🎁 Kino va Anime botlarda dastlabki <b>{s['trial_days']} kun bepul</b>.\n"
+        f"💳 Referat, Mafia va Demo chek botlarda sinov muddati yo'q — birinchi {s['period_days']} kunlik to'lov yaratishda balansdan yechiladi.",
         reply_markup=kb.as_markup(),
     )
 
@@ -399,8 +400,8 @@ async def guide(m: Message, state: FSMContext):
         "1️⃣ @BotFather ga kirib, /newbot orqali yangi bot oching va tokenni oling.\n"
         f"2️⃣ «{BTN_NEW}» → shablonni tanlang → tokenni yuboring.\n"
         "3️⃣ Botingizga kirib /admin yozing: kino yoki anime qo'shing, majburiy obuna va adminlarni sozlang.\n\n"
-        f"💰 Dastlabki {s['trial_days']} kun bepul. Keyin har {s['period_days']} kunda narx hisobingizdan "
-        f"avtomatik yechiladi (Kino: {money(bot_price(s, 'kino'))}, Anime: {money(bot_price(s, 'anime'))}, Referat: {money(bot_price(s, 'referat'))}, Mafia: {money(bot_price(s, 'mafia'))}, Demo: {money(bot_price(s, 'demo'))}).\n"
+        f"💰 Kino va Anime botlarda dastlabki {s['trial_days']} kun bepul. Referat, Mafia va Demo chek botlarda sinov muddati yo'q; birinchi davr to'lovi bot yaratilganda olinadi.\n"
+        f"Keyin har {s['period_days']} kunda narx avtomatik yechiladi (Kino: {money(bot_price(s, 'kino'))}, Anime: {money(bot_price(s, 'anime'))}, Referat: {money(bot_price(s, 'referat'))}, Mafia: {money(bot_price(s, 'mafia'))}, Demo: {money(bot_price(s, 'demo'))}).\n"
         f"Hisob yetarli bo'lmasa bot to'xtaydi; to'ldirsangiz avtomatik qayta ishga tushadi."
     )
 
@@ -477,13 +478,22 @@ async def got_token(m: Message, state: FSMContext):
     token = m.text.strip()
     if not re.match(TOKEN_RE, token):
         return await m.answer("❌ Bu token emas. @BotFather bergan tokenni yuboring yoki /cancel")
+    kind = (await state.get_data())["kind"]
+    if token in db.data["bots"]:
+        return await m.answer("Bu bot allaqachon ulangan.")
+    no_trial = kind in {"referat", "demo", "mafia"}
+    price = bot_price(db.S(), kind)
+    owner = db.user(m.from_user.id)
+    if no_trial and owner["balance"] < price:
+        return await m.answer(
+            f"❌ Bu bot turida sinov muddati yo'q. Yaratish uchun balansingizda kamida {money(price)} bo'lishi kerak.\n"
+            f"Hozirgi balans: {money(owner['balance'])}.\n"
+            f"«{BTN_TOPUP}» bo'limidan hisobingizni to'ldiring, so'ng tokenni qayta yuboring."
+        )
     try:
         await m.delete()  # tokenni chatdan o'chiramiz
     except Exception:
         pass
-    if token in db.data["bots"]:
-        return await m.answer("Bu bot allaqachon ulangan.")
-    kind = (await state.get_data())["kind"]
     try:
         test = Bot(token)
         try:
@@ -493,14 +503,24 @@ async def got_token(m: Message, state: FSMContext):
     except Exception:
         return await m.answer("❌ Token noto'g'ri. Qayta yuboring yoki /cancel")
     b = db.make_bot(m.from_user.id, kind, me.username)
+    if no_trial:
+        # Referat, demo-chek va Mafia botlarda bepul sinov yo'q:
+        # birinchi davr haqi oldindan olinadi.
+        owner["balance"] -= price
+        b["expires"] = time.time() + db.S()["period_days"] * db.DAY
     db.data["bots"][token] = b
     db.save()
     start_child(token)
     await state.clear()
     emoji, name = TYPES[kind]
+    period_info = (
+        f"💳 Sinov muddati yo'q. Birinchi {db.S()['period_days']} kunlik to'lov: {money(price)} (balansdan yechildi).\n"
+        f"📅 Keyingi to'lov sanasi: {db.date(b['expires'])}."
+        if no_trial else f"🎁 Bepul muddat: {db.date(b['expires'])} gacha."
+    )
     await m.answer(
         f"✅ {emoji} <b>@{me.username}</b> tayyor!\n\n"
-        f"🎁 Bepul muddat: {db.date(b['expires'])} gacha.\n\n"
+        f"{period_info}\n\n"
         f"Endi @{me.username} ga kiring va <b>/admin</b> yozing: "
         f"{'kinolarni' if kind == 'kino' else 'animelarni'} qo'shing.",
         reply_markup=menu(m.from_user.id),
