@@ -36,7 +36,7 @@ TYPES = {
     "referat": ("📚", "Referat bot"), "mafia": ("🎭", "Mafia bot"),
     "demo": ("🧾", "Demo chek bot"),
 }
-DEFAULT_PRICES = {"kino": 20000, "anime": 25000, "referat": 35000, "mafia": 15000, "demo": 25000}
+DEFAULT_PRICES = {"kino": 30000, "anime": 40000, "referat": 35000, "mafia": 25000, "demo": 15000}
 def bot_price(settings: dict, kind: str) -> int:
     return int(settings.get(f"price_{kind}", DEFAULT_PRICES.get(kind, 0)))
 
@@ -203,9 +203,21 @@ def start_child(token: str):
         tasks[token] = asyncio.create_task(run_child(token))
 
 
-def stop_child(token: str):
-    if is_running(token):
-        tasks[token].cancel()
+async def stop_child(token: str):
+    """Child bot pollingni to'liq to'xtatib, task tugashini kutadi."""
+    task = tasks.get(token)
+    if task is None:
+        return
+    if not task.done():
+        task.cancel()
+        try:
+            await asyncio.wait_for(task, timeout=10)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+        except Exception:
+            logging.exception("Botni to'xtatishda xato: %s", token[:8])
+    if tasks.get(token) is task:
+        tasks.pop(token, None)
 
 
 async def watchdog(bot: Bot):
@@ -216,7 +228,7 @@ async def watchdog(bot: Bot):
             s = db.S()
             for token, b in list(db.data["bots"].items()):
                 if b.get("blocked"):
-                    stop_child(token)
+                    await stop_child(token)
                     continue
                 price = bot_price(s, b["type"])
                 owner = db.user(b["owner"])
@@ -233,7 +245,7 @@ async def watchdog(bot: Bot):
                                 f"✅ @{b['username']} avtomatik uzaytirildi.\n💸 Balansdan yechildi: {money(price)}",
                             )
                     else:
-                        stop_child(token)
+                        await stop_child(token)
                         if not b.get("notified"):
                             b["notified"] = True
                             db.save()
@@ -585,7 +597,7 @@ async def rmy_cb(c: CallbackQuery):
     token, b = db.find(c.data[4:])
     if not b or b["owner"] != c.from_user.id:
         return await c.answer("Topilmadi", show_alert=True)
-    stop_child(token)
+    await stop_child(token)
     db.data["bots"].pop(token, None)
     db.save()
     text, kb = my_list(c.from_user.id)
@@ -809,7 +821,7 @@ async def a_toggle(c: CallbackQuery):
         b["blocked"] = not b.get("blocked", False)
         db.save()
         if b["blocked"]:
-            stop_child(token)
+            await stop_child(token)
     await a_bots(c)
 
 
