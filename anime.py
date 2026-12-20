@@ -44,7 +44,33 @@ async def show(bot,chat_id,b,code):
     else: await bot.send_message(chat_id,card(code,a),reply_markup=kb)
 def build(token):
     dp=Dispatcher(storage=MemoryStorage()); ar=Router(); only_admin=lambda e:bool(e.from_user) and is_admin(bot_rec(token),e.from_user.id)
-    ar.message.filter(only_admin); ar.callback_query.filter(only_admin); common.add_admin(ar,token,panel)
+    ar.message.filter(only_admin); ar.callback_query.filter(only_admin)
+
+    def anime_admin_keyboard():
+        base = common.admin_keyboard()
+        rows = [list(row) for row in base.keyboard]
+        rows.append([KeyboardButton(text='📡 Kanalni sozlash'), KeyboardButton(text='📣 Kanalga post')])
+        return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+    common.add_admin(ar,token,panel,anime_admin_keyboard)
+
+    @ar.message(F.text == '📡 Kanalni sozlash')
+    async def channel_from_keyboard(m,state):
+        await state.set_state(A.channel)
+        await m.answer(
+            '📡 Post joylanadigan kanal username yoki ID sini yuboring.\n'
+            'Masalan: @my_anime_channel yoki -1001234567890\n\n'
+            'Bot kanalga administrator qilib qoʻshilgan va post yuborish huquqiga ega boʻlishi kerak.'
+        )
+
+    @ar.message(F.text == '📣 Kanalga post')
+    async def post_from_keyboard(m,state):
+        b=bot_rec(token)
+        if not b.get('channel'):
+            await m.answer('Avval «📡 Kanalni sozlash» tugmasi orqali kanalni ulang.')
+            return
+        await state.set_state(A.postcode)
+        await m.answer('📣 Kanalga joylanadigan anime kodini yuboring:')
 
     @ar.message(F.text == '➕ Kontent qoʻshish')
     async def add_from_keyboard(m,state):
@@ -55,20 +81,6 @@ def build(token):
     @ar.message(F.text == '🗑 Kontent oʻchirish')
     async def delete_from_keyboard(m,state):
         await state.set_state(A.delcode); await m.answer('🗑 Oʻchiriladigan anime kodini yuboring:')
-    @ar.message(F.text == '📡 Kanalni sozlash')
-    async def channel_from_keyboard(m,state):
-        await state.set_state(A.channel)
-        await m.answer(
-            "📡 Post joylanadigan kanal username yoki ID sini yuboring.\n"
-            "Masalan: @my_anime_channel yoki -1001234567890\n\n"
-            "Bot kanalga administrator qilib qoʻshilgan va post yuborish huquqiga ega boʻlishi kerak."
-        )
-    @ar.message(F.text == '📣 Kanalga post')
-    async def post_from_keyboard(m,state):
-        if not bot_rec(token).get('channel'):
-            return await m.answer("Avval «📡 Kanalni sozlash» orqali kanalni ulang.")
-        await state.set_state(A.postcode)
-        await m.answer("📣 Kanalga joylanadigan anime kodini yuboring:")
 
     @ar.callback_query(F.data=='a:channel')
     async def set_channel(c,state):
