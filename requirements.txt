@@ -5,3 +5,4 @@ google-genai
 edge-tts
 httpx
 telethon
+python-docx
