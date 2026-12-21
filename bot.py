@@ -17,6 +17,7 @@ from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardM
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import anime
+import circle
 import db
 import kino
 from db import money
@@ -34,9 +35,9 @@ HTML = DefaultBotProperties(parse_mode=ParseMode.HTML)
 TYPES = {
     "kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot"),
     "referat": ("📚", "Referat bot"), "mafia": ("🎭", "Mafia bot"),
-    "demo": ("🧾", "Demo chek bot"),
+    "demo": ("🧾", "Demo chek bot"), "circle": ("🔵", "Yumaloq video bot"),
 }
-DEFAULT_PRICES = {"kino": 30000, "anime": 40000, "referat": 35000, "mafia": 25000, "demo": 15000}
+DEFAULT_PRICES = {"kino": 30000, "anime": 40000, "referat": 35000, "mafia": 25000, "demo": 15000, "circle": 20000}
 def bot_price(settings: dict, kind: str) -> int:
     return int(settings.get(f"price_{kind}", DEFAULT_PRICES.get(kind, 0)))
 
@@ -182,7 +183,7 @@ def is_running(token: str) -> bool:
 async def run_child(token: str):
     b = db.data["bots"][token]
     kind = b["type"]
-    module = kino if kind == "kino" else anime if kind == "anime" else None
+    module = kino if kind == "kino" else anime if kind == "anime" else circle if kind == "circle" else None
     bot = Bot(token, default=HTML)
     try:
         if module:
@@ -342,6 +343,7 @@ async def new_bot(m: Message, state: FSMContext):
     kb.button(text=f"📚 Referat bot · {money(bot_price(s, 'referat'))}", callback_data="new:referat")
     kb.button(text=f"🎭 Mafia bot · {money(bot_price(s, 'mafia'))}", callback_data="new:mafia")
     kb.button(text=f"🧾 Demo chek bot · {money(bot_price(s, 'demo'))}", callback_data="new:demo")
+    kb.button(text=f"🔵 Yumaloq video bot · {money(bot_price(s, 'circle'))}", callback_data="new:circle")
     kb.button(text="⬅️ Bekor qilish", callback_data="new:cancel")
     kb.adjust(1)
     await m.answer(
@@ -351,7 +353,8 @@ async def new_bot(m: Message, state: FSMContext):
         "🎌 <b>Anime bot:</b> poster, tavsif va qismlar.\n"
         "📚 <b>Referat bot:</b> Gemini AI yordamida turli tillarda referat yozadi.\n"
         "🎭 <b>Mafia bot:</b> guruhda Mafia o'yinini tashkil qiladi.\n"
-        "🧾 <b>Demo chek bot:</b> faqat DEMO deb belgilangan namuna yaratadi.\n\n"
+        "🧾 <b>Demo chek bot:</b> faqat DEMO deb belgilangan namuna yaratadi.\n"
+        "🔵 <b>Yumaloq video bot:</b> oddiy video, GIF va video-fayllarni Telegram yumaloq videosiga aylantiradi.\n\n"
         f"🎁 Kino va Anime botlarda dastlabki <b>{s['trial_days']} kun bepul</b>.\n"
         f"💳 Referat, Mafia va Demo chek botlarda sinov muddati yo'q — birinchi {s['period_days']} kunlik to'lov yaratishda balansdan yechiladi.",
         reply_markup=kb.as_markup(),
@@ -493,7 +496,7 @@ async def got_token(m: Message, state: FSMContext):
     kind = (await state.get_data())["kind"]
     if token in db.data["bots"]:
         return await m.answer("Bu bot allaqachon ulangan.")
-    no_trial = kind in {"referat", "demo", "mafia"}
+    no_trial = kind in {"referat", "demo", "mafia", "circle"}
     price = bot_price(db.S(), kind)
     owner = db.user(m.from_user.id)
     if no_trial and owner["balance"] < price:
@@ -668,6 +671,7 @@ NUM = {
     "price_referat": "📚 Referat bot narxi",
     "price_mafia": "🎭 Mafia bot narxi",
     "price_demo": "🧾 Demo chek bot narxi",
+    "price_circle": "🔵 Yumaloq video bot narxi",
     "period_days": "📅 Davr (kun)",
     "trial_days": "🎁 Sinov (kun)",
     "max_bots": "🤖 Bot limiti",
@@ -736,6 +740,7 @@ async def admin_stats_keyboard(m: Message):
         f"📚 Referat botlar: {sum(b['type']=='referat' for b in bots)}\n"
         f"🎭 Mafia botlar: {sum(b['type']=='mafia' for b in bots)}\n"
         f"🧾 Demo botlar: {sum(b['type']=='demo' for b in bots)}\n"
+        f"🔵 Yumaloq video botlar: {sum(b['type']=='circle' for b in bots)}\n"
         f"🟢 Faol botlar: {sum(active(b) for b in bots)}\n"
         f"💳 Kutilayotgan toʻlovlar: {pending}\n💰 Jami tushum: {money(db.data['revenue'])}")
 
@@ -764,8 +769,9 @@ async def admin_anime_keyboard(m: Message):
 @admin_r.message(F.text == "📚 Referat botlari")
 @admin_r.message(F.text == "🎭 Mafia botlari")
 @admin_r.message(F.text == "🧾 Demo botlari")
+@admin_r.message(F.text == "🔵 Yumaloq video botlari")
 async def admin_extra_bots_keyboard(m: Message):
-    kind = {"📚 Referat botlari": "referat", "🎭 Mafia botlari": "mafia", "🧾 Demo botlari": "demo"}[m.text]
+    kind = {"📚 Referat botlari": "referat", "🎭 Mafia botlari": "mafia", "🧾 Demo botlari": "demo", "🔵 Yumaloq video botlari": "circle"}[m.text]
     found = [b for b in db.data["bots"].values() if b["type"] == kind]
     lines = [f"{icon(b)} @{b['username']}" for b in found]
     await m.answer(TYPES[kind][1] + "\n\n" + ("\n".join(lines) if lines else "Hozircha yo'q."))
