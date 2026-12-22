@@ -3,6 +3,8 @@
 Kirish: builder botda /panel yuboriladi -> har kimga shaxsiy doimiy havola -> cookie sessiya.
 """
 import asyncio
+import hashlib
+import hmac
 import html
 import json
 import logging
@@ -11,7 +13,7 @@ import re
 import secrets
 import time
 from collections import Counter
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote
 
 from aiohttp import web
 
@@ -24,7 +26,7 @@ esc = html.escape
 CTX: dict = {}      # setup() to'ldiradi: bot, admins, start_child, stop_child, token_re, me
 SESS: dict = {}     # sid -> {"uid", "csrf", "exp"}
 
-SESSION_TTL = int(os.environ.get("SESSION_DAYS", "99999")) * 86400   # kirgandan keyin necha kun eslab qoladi
+SESSION_TTL = int(os.environ.get("SESSION_DAYS", "90")) * 86400   # kirgandan keyin necha kun eslab qoladi
 SESS_FILE = db.DATA_DIR / "sessions.json"
 _last_save = 0.0
 
@@ -56,10 +58,23 @@ def _load_sessions():
 
 _load_sessions()
 
-KINDS = {"kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot")}
+KINDS = {
+    "kino": ("🎬", "Kino bot"),
+    "anime": ("🎌", "Anime bot"),
+    "mafia": ("🎭", "Mafia bot"),
+    "referat": ("📝", "Referat bot"),
+    "circle": ("🔵", "Yumaloq video bot"),
+}
+
+
+def kind_of(b: dict):
+    return KINDS.get(b["type"], ("🤖", b["type"]))
 NUM = {
     "price_kino": "🎬 Kino bot narxi (so'm)",
     "price_anime": "🎌 Anime bot narxi (so'm)",
+    "price_mafia": "🎭 Mafia bot narxi (so'm)",
+    "price_referat": "📝 Referat bot narxi (so'm)",
+    "price_circle": "🔵 Yumaloq video narxi (so'm)",
     "period_days": "📅 Davr (kun)",
     "trial_days": "🎁 Sinov (kun)",
     "max_bots": "🤖 Bot limiti",
@@ -98,6 +113,28 @@ form{margin:0}
 .flash{background:var(--card);border:1px solid var(--pri);border-radius:12px;padding:10px 14px;margin-bottom:16px}
 .tabs{display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:16px}
 .cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.card,.flash{animation:up .45s ease both}
+.grid .card:nth-child(2){animation-delay:.06s}.grid .card:nth-child(3){animation-delay:.12s}
+.grid .card:nth-child(4){animation-delay:.18s}.grid .card:nth-child(5){animation-delay:.24s}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+header{background:linear-gradient(120deg,#2f6bff,#8a3ffc,#ff4f81);background-size:220% 220%;animation:flow 9s ease infinite;color:#fff;border:0}
+header a,header b,button.link{color:#fff}
+@keyframes flow{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+.card{transition:transform .2s,box-shadow .2s}.card:hover{transform:translateY(-3px);box-shadow:0 10px 26px #2f6bff26}
+.grid .card:nth-child(1){border-top:3px solid #2f6bff}.grid .card:nth-child(2){border-top:3px solid #12a150}
+.grid .card:nth-child(3){border-top:3px solid #ff9f1c}.grid .card:nth-child(4){border-top:3px solid #8a3ffc}
+.grid .card:nth-child(5){border-top:3px solid #ff4f81}
+.big{background:linear-gradient(90deg,#2f6bff,#8a3ffc);-webkit-background-clip:text;background-clip:text;color:transparent}
+button{background:linear-gradient(135deg,#2f6bff,#6a5cff);transition:transform .15s,box-shadow .15s,filter .15s}
+button:hover{transform:translateY(-2px);box-shadow:0 8px 18px #2f6bff40;filter:brightness(1.08)}
+button:active{transform:scale(.97)}
+button.ok{background:linear-gradient(135deg,#12a150,#2bd37b)}
+button.bad{background:linear-gradient(135deg,#d92d3a,#ff6b6b)}
+button.link{background:none;box-shadow:none}
+.tabs a{padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);transition:.2s}
+.tabs a:hover{background:var(--pri);color:#fff;transform:translateY(-2px)}
+tr{transition:background .2s}tr:hover td{background:#2f6bff10}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 """
 
 TG_SCRIPT = (
@@ -120,7 +157,9 @@ ADMIN_TABS = (
 def base_url() -> str:
     url = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
     if not url:
-        dom = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+        url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")  # Render o'zi beradi
+    if not url:
+        dom = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()  # Railway o'zi beradi
         if dom:
             url = "https://" + dom
     return url
@@ -266,6 +305,62 @@ async def login(request):
     raise resp
 
 
+# ---------------- Telegram Mini App (BotFather uchun bitta umumiy havola) ----------------
+def verify_init_data(init_data: str, bot_token: str, max_age: int = 7 * 86400):
+    """Telegram Mini App initData imzosini tekshiradi. To'g'ri bo'lsa foydalanuvchi ID'sini qaytaradi."""
+    try:
+        pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+        got = pairs.pop("hash", "")
+        check = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+        secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+        calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        if not got or not hmac.compare_digest(calc, got):
+            return None
+        if time.time() - int(pairs.get("auth_date", "0")) > max_age:
+            return None
+        return int(json.loads(pairs["user"])["id"])
+    except Exception:
+        return None
+
+
+APP_PAGE = (
+    "<!doctype html><html lang=\"uz\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Yuklanmoqda...</title>"
+    "<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;"
+    "background:#0d1220;color:#e7ebf5}.s{width:42px;height:42px;border:4px solid #2f6bff33;border-top-color:#2f6bff;"
+    "border-radius:50%;animation:r 1s linear infinite;margin:0 auto 14px}@keyframes r{to{transform:rotate(360deg)}}</style>"
+    "<script src=\"https://telegram.org/js/telegram-web-app.js\"></script></head><body>"
+    "<div style=\"text-align:center\"><div class=\"s\"></div><div id=\"m\">Kirilmoqda...</div></div><script>"
+    "var t=window.Telegram&&Telegram.WebApp;function e(x){document.getElementById('m').textContent=x}"
+    "if(t&&t.initData){t.ready();t.expand();fetch('/auth',{method:'POST',headers:{'Content-Type':'application/json'},"
+    "body:JSON.stringify({initData:t.initData})}).then(function(r){return r.json()}).then(function(j){"
+    "if(j.ok){location.replace('/')}else{e(j.error||'Xatolik')}}).catch(function(){e('Aloqa xatosi')})}"
+    "else{e('Bu sahifani Telegram ichidan oching: botga /panel yuboring.')}</script></body></html>"
+)
+
+
+async def app_page(request):
+    return web.Response(text=APP_PAGE, content_type="text/html")
+
+
+async def auth_telegram(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Noto'g'ri so'rov"}, status=400)
+    uid = verify_init_data(str(data.get("initData", "")), CTX["bot"].token)
+    if not uid:
+        return web.json_response({"ok": False, "error": "Telegram imzosi tasdiqlanmadi"}, status=403)
+    db.user(uid)
+    sid = secrets.token_urlsafe(32)
+    SESS[sid] = {"uid": uid, "csrf": secrets.token_urlsafe(16), "exp": time.time() + SESSION_TTL}
+    _save_sessions()
+    resp = web.json_response({"ok": True})
+    secure = base_url().startswith("https")
+    resp.set_cookie("sid", sid, httponly=True, samesite="None" if secure else "Lax", secure=secure, max_age=SESSION_TTL)
+    return resp
+
+
 # ---------------- Foydalanuvchi kabineti ----------------
 @auth()
 async def index(request, s):
@@ -275,9 +370,9 @@ async def index(request, s):
     mine = db.bots_of(uid)
     rows = ""
     for _, b in mine:
-        emoji, name = KINDS[b["type"]]
+        emoji, name = kind_of(b)
         un = esc(b["username"])
-        price = money_(st["price_" + b["type"]])
+        price = money_(st.get("price_" + b["type"], 0))
         rows += (
             f'<tr><td>{status(b)} {emoji} <a href="https://t.me/{un}" target="_blank" rel="noopener">@{un}</a>'
             f"<br><small>{name}</small></td>"
@@ -292,6 +387,10 @@ async def index(request, s):
         + rows + "</table></div>"
         if rows else '<p class="mut">Hali bot yo\'q. Pastdan yarating.</p>'
     )
+    kind_options = "".join(
+        f'<option value="{k}">{KINDS[k][0]} {KINDS[k][1]} · {money_(st.get("price_" + k, 0))}</option>'
+        for k in CTX["types"]
+    )
     me = esc(CTX.get("me", ""))
     ref = f"https://t.me/{me}?start=ref_{uid}" if me else ""
     body = (
@@ -301,8 +400,7 @@ async def index(request, s):
         f'<div class="card"><small>👥 Referallar</small><div class="big">{u["refs"]}</div></div></div>'
         f'<div class="card"><h3>📂 Botlarim</h3>{table}</div>'
         f'<div class="card"><h3>➕ Yangi bot</h3><form method="post" action="/bot/create">{csrf(s)}'
-        f'<select name="kind"><option value="kino">🎬 Kino bot · {money_(st["price_kino"])}</option>'
-        f'<option value="anime">🎌 Anime bot · {money_(st["price_anime"])}</option></select>'
+        f'<select name="kind">{kind_options}</select>'
         '<input name="token" type="password" placeholder="@BotFather bergan token" required autocomplete="off">'
         f"<button>Yaratish</button><br><small>🎁 Dastlabki {st['trial_days']} kun bepul, keyin {st['period_days']} kunlik narx balansdan yechiladi.</small></form></div>"
         + (f'<div class="card"><h3>🎁 Referal havolangiz</h3><input readonly value="{esc(ref)}" onclick="this.select()">'
@@ -316,7 +414,7 @@ async def bot_create(request, s, form):
     uid = s["uid"]
     kind = str(form.get("kind", ""))
     token = str(form.get("token", "")).strip()
-    if kind not in KINDS:
+    if kind not in CTX["types"]:
         go("/", "Noto'g'ri bot turi")
     if not re.match(CTX["token_re"], token):
         go("/", "Token noto'g'ri ko'rinishda")
@@ -463,12 +561,16 @@ async def admin_home(request, s):
         f'<div class="scroll"><table><tr><th>ID</th><th>Foydalanuvchi</th><th>Summa</th><th></th></tr>{rows}</table></div>'
         "<small>Chek rasmi adminlarga Telegramda yuborilgan.</small>" if rows else '<p class="mut">Kutilayotgan to\'lov yo\'q.</p>'
     )
+    type_cards = "".join(
+        f'<div class="card"><small>{KINDS[k][0]} {KINDS[k][1]}</small>'
+        f'<div class="big">{sum(b["type"] == k for b in bots)}</div></div>'
+        for k in CTX["types"]
+    )
     body = (
         ADMIN_TABS
         + '<div class="grid">'
         f'<div class="card"><small>👥 Foydalanuvchilar</small><div class="big">{len(db.data["users"])}</div></div>'
-        f'<div class="card"><small>🎬 Kino botlar</small><div class="big">{sum(b["type"] == "kino" for b in bots)}</div></div>'
-        f'<div class="card"><small>🎌 Anime botlar</small><div class="big">{sum(b["type"] == "anime" for b in bots)}</div></div>'
+        + type_cards +
         f'<div class="card"><small>🟢 Faol</small><div class="big">{sum(active(b) for b in bots)}</div></div>'
         f'<div class="card"><small>💰 Jami kiritilgan</small><div class="big">{money_(db.data["revenue"])}</div></div></div>'
         f'<div class="card"><h3>💳 Kutilayotgan to\'lovlar</h3>{pend_html}</div>'
@@ -508,7 +610,7 @@ async def admin_cast(request, s, form):
 async def admin_bots(request, s):
     rows = ""
     for _, b in list(db.data["bots"].items())[-100:]:
-        emoji, _name = KINDS[b["type"]]
+        emoji, _name = kind_of(b)
         un = esc(b["username"])
         hid = f'{csrf(s)}<input type="hidden" name="u" value="{un}">'
         rows += (
@@ -648,6 +750,8 @@ def make_app() -> web.Application:
     app.add_routes([
         web.get("/health", health),
         web.get("/login", login),
+        web.get("/app", app_page),
+        web.post("/auth", auth_telegram),
         web.get("/", index),
         web.post("/bot/create", bot_create),
         web.post("/bot/extend", bot_extend),
@@ -667,8 +771,10 @@ def make_app() -> web.Application:
     return app
 
 
-def setup(bot, admins, start_child, stop_child, token_re):
-    CTX.update(bot=bot, admins=set(admins), start_child=start_child, stop_child=stop_child, token_re=token_re)
+def setup(bot, admins, start_child, stop_child, token_re, types=None):
+    avail = [k for k in (types or ("kino", "anime")) if k in KINDS]
+    CTX.update(bot=bot, admins=set(admins), start_child=start_child, stop_child=stop_child,
+               token_re=token_re, types=avail)
 
 
 async def start():
