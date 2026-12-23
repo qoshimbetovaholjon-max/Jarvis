@@ -7,10 +7,12 @@ Kerakli Railway Variables:
 """
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -64,6 +66,45 @@ def supervise(name: str, script_name: str, pattern, required: list):
         STOP.wait(delay)
 
 
+def port_open(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+class _Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(b"ok")
+
+    do_HEAD = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+def fallback_health():
+    """Render port ochilmasa deploy'ni "Timed Out" qiladi. Builder veb panelni ochmasa, portni o'zimiz ochamiz."""
+    port = os.environ.get("PORT")
+    if not port or STOP.wait(int(os.environ.get("HEALTH_WAIT", "45"))):
+        return
+    if port_open(int(port)):
+        return  # builder veb paneli ishlayapti
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", int(port)), _Health)
+    except OSError as e:
+        log(f"zaxira portni ochib bo'lmadi: {e}")
+        return
+    log(f"DIQQAT: veb panel {port}-portni ochmadi (bot.py yoki web.py eski, yoki BUILDER_TOKEN xato). "
+        "Zaxira 'ok' sahifasi yoqildi: botlar ishlaydi, veb panel ishlamaydi.")
+    server.serve_forever()
+
+
 def shutdown(*_):
     log("To'xtatilmoqda...")
     STOP.set()
@@ -75,6 +116,7 @@ def shutdown(*_):
 def main() -> int:
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
+    threading.Thread(target=fallback_health, daemon=True).start()
     threads = []
     for name, script, pattern, required in SERVICES:
         t = threading.Thread(target=supervise, args=(name, script, pattern, required), daemon=True)
