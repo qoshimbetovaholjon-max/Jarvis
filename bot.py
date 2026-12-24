@@ -92,38 +92,71 @@ tasks: dict[str, asyncio.Task] = {}
 
 
 def is_running(token: str) -> bool:
-    return token in tasks and not tasks[token].done()
+    task = tasks.get(token)
+    return task is not None and not task.done()
 
 
 async def run_child(token: str):
-    b = db.data["bots"].get(token)
-    if not b:
-        logging.info("Bot yozuvdan o'chirilgan, ishga tushirish bekor qilindi.")
-        return
-    module = MODULES.get(b.get("type"))
-    if module is None:
-        logging.error("@%s uchun modul topilmadi: %s. Boshqa bot moduliga yo'naltirilmadi.", b.get("username"), b.get("type"))
-        return
-    bot = Bot(token, default=HTML)
-    ui.install(bot)
+    current = asyncio.current_task()
+    bot = None
     try:
+        # Har safar aynan shu tokenning joriy yozuvi va turini tekshiramiz.
+        b = db.data["bots"].get(token)
+        if not b:
+            logging.info("Bot yozuvdan o'chirilgan; ishga tushirish bekor qilindi.")
+            return
+        kind = b.get("type")
+        module = MODULES.get(kind)
+        if module is None:
+            logging.error("@%s uchun modul topilmadi: %s; boshqa modulga yo'naltirilmadi.", b.get("username"), kind)
+            return
+        if b.get("blocked") or b.get("expires", 0) <= time.time():
+            logging.info("@%s faol emas; polling boshlanmadi.", b.get("username"))
+            return
+
+        logging.info("Child bot ishga tushmoqda: @%s (type=%s)", b.get("username"), kind)
+        bot = Bot(token, default=HTML)
+        ui.install(bot)
         await module.build(token).start_polling(bot, handle_signals=False)
     except asyncio.CancelledError:
+        logging.info("Child bot to'xtatish so'rovi oldi: token=%s", token[:8])
         raise
     except Exception:
-        logging.exception("Bot xatosi: @%s", b["username"])
+        username = db.data["bots"].get(token, {}).get("username", "noma'lum")
+        logging.exception("Bot xatosi: @%s", username)
     finally:
-        await bot.session.close()
+        if bot is not None:
+            try:
+                await bot.session.close()
+            except Exception:
+                logging.exception("Bot session yopilishida xato: token=%s", token[:8])
+        # Eski task yangi task ro'yxatini tasodifan o'chirib yubormasin.
+        if tasks.get(token) is current:
+            tasks.pop(token, None)
+        logging.info("Child bot jarayoni yakunlandi: token=%s", token[:8])
 
 
-def start_child(token: str):
-    if not is_running(token):
-        tasks[token] = asyncio.create_task(run_child(token))
+async def start_child(token: str):
+    # O'chirilgan yozuvni qayta ishga tushirishga yo'l qo'ymaymiz.
+    if token not in db.data["bots"]:
+        return
+    task = tasks.get(token)
+    if task is not None and not task.done():
+        return
+    tasks.pop(token, None)
+    tasks[token] = asyncio.create_task(run_child(token), name=f"child-bot-{token[:8]}")
 
 
-def stop_child(token: str):
-    if is_running(token):
-        tasks[token].cancel()
+async def stop_child(token: str):
+    """Child pollingni bekor qilib, session yopilguncha to'liq kutadi."""
+    task = tasks.get(token)
+    if task is None:
+        return
+    if not task.done():
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    if tasks.get(token) is task:
+        tasks.pop(token, None)
 
 
 async def watchdog(bot: Bot):
@@ -134,7 +167,7 @@ async def watchdog(bot: Bot):
             s = db.S()
             for token, b in list(db.data["bots"].items()):
                 if b.get("blocked"):
-                    stop_child(token)
+                    await stop_child(token)
                     continue
                 price = s[f"price_{b['type']}"]
                 owner = db.user(b["owner"])
@@ -151,7 +184,7 @@ async def watchdog(bot: Bot):
                                 f"✅ @{b['username']} avtomatik uzaytirildi.\n💸 Balansdan yechildi: {money(price)}",
                             )
                     else:
-                        stop_child(token)
+                        await stop_child(token)
                         if not b.get("notified"):
                             b["notified"] = True
                             db.save()
@@ -171,7 +204,7 @@ async def watchdog(bot: Bot):
                         f"⚠️ @{b['username']} ertaga to'xtaydi. Balansingiz yetarli emas "
                         f"(kerak: {money(price)}). «{BTN_TOPUP}» orqali to'ldiring.",
                     )
-                start_child(token)
+                await start_child(token)
             db.flush()
         except Exception:
             logging.exception("watchdog")
@@ -424,7 +457,7 @@ async def got_token(m: Message, state: FSMContext):
         b["first_period_paid"] = True
     db.data["bots"][token] = b
     db.save()
-    start_child(token)
+    await start_child(token)
     await state.clear()
     await ui.animate(status, ["🔌 Telegramga ulanmoqda...", "⚙️ Bot sozlanmoqda...", "🚀 Ishga tushirilmoqda..."], 0.7)
     emoji, name = TYPES[kind]
@@ -477,7 +510,7 @@ async def ext_cb(c: CallbackQuery):
     b["expires"] = max(time.time(), b["expires"]) + s["period_days"] * db.DAY
     b["notified"] = b["warned"] = False
     db.save()
-    start_child(token)
+    await start_child(token)
     text, kb = bot_card(b)
     await c.message.edit_text(text, reply_markup=kb)
     await c.answer("✅ Uzaytirildi")
@@ -504,7 +537,7 @@ async def rmy_cb(c: CallbackQuery):
     token, b = db.find(c.data[4:])
     if not b or b["owner"] != c.from_user.id:
         return await c.answer("Topilmadi", show_alert=True)
-    stop_child(token)
+    await stop_child(token)
     db.data["bots"].pop(token, None)
     db.save()
     text, kb = my_list(c.from_user.id)
@@ -715,7 +748,7 @@ async def a_toggle(c: CallbackQuery):
         b["blocked"] = not b.get("blocked", False)
         db.save()
         if b["blocked"]:
-            stop_child(token)
+            await stop_child(token)
     await a_bots(c)
 
 
