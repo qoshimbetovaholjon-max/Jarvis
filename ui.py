@@ -86,14 +86,31 @@ def _strip(markup) -> bool:
     return changed
 
 
+def paint(markup) -> None:
+    """Yuborishdan oldin rangi yo'q tugmalarga rang beradi."""
+    for attr, enabled in (("inline_keyboard", COLOR_INLINE), ("keyboard", COLOR_REPLY)):
+        if not enabled:
+            continue
+        for row in getattr(markup, attr, None) or []:
+            for btn in row:
+                if isinstance(btn, str) or getattr(btn, "style", None):
+                    continue
+                st = infer(btn.text)
+                if st:
+                    btn.style = st
+
+
 class _StyleFallback(BaseRequestMiddleware):
     async def __call__(self, make_request, bot, method):
+        rm = getattr(method, "reply_markup", None)
+        if rm is not None:
+            paint(rm)
         try:
             return await make_request(bot, method)
-        except TelegramBadRequest:
-            rm = getattr(method, "reply_markup", None)
-            if rm is not None and _strip(rm):
-                log.warning("Rangli tugma rad etildi: oddiy tugma bilan qayta yuborilmoqda")
+        except TelegramBadRequest as e:
+            err = str(e).lower()
+            if rm is not None and ("style" in err or "button" in err) and _strip(rm):
+                log.warning("Rangli tugma rad etildi (%s): oddiy tugma bilan qayta yuborilmoqda", e)
                 return await make_request(bot, method)
             raise
 

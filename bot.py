@@ -277,12 +277,12 @@ async def new_bot(m: Message, state: FSMContext):
     await state.clear()
     s = db.S()
     kb = InlineKeyboardBuilder()
-    kb.button(text=f"Kino bot · {money(s['price_kino'])}", callback_data="new:kino")
-    kb.button(text=f"Anime bot · {money(s['price_anime'])}", callback_data="new:anime")
+    kb.button(text=f"Kino bot · {money(s['price_kino'])}", callback_data="new:kino", style="primary")
+    kb.button(text=f"Anime bot · {money(s['price_anime'])}", callback_data="new:anime", style="success")
     for k in TYPES:
         if k not in ("kino", "anime"):
-            kb.button(text=f"{TYPES[k][0]} {TYPES[k][1]} · {money(s['price_' + k])}", callback_data=f"new:{k}")
-    kb.button(text="Bekor qilish", callback_data="new:cancel")
+            kb.button(text=f"{TYPES[k][0]} {TYPES[k][1]} · {money(s['price_' + k])}", callback_data=f"new:{k}", style="success" if k in ("referat", "vipbot") else "primary")
+    kb.button(text="Bekor qilish", callback_data="new:cancel", style="danger")
     kb.adjust(1)
     caption = (
         f"🎁 Kino va Anime botlar uchun dastlabki <b>{s['trial_days']} kun bepul</b>. "
