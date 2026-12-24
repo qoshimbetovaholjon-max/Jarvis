@@ -215,10 +215,25 @@ def build(token):
         payment["invite_links"] = links
         payment["expires"] = time.time() + int(payment["days"]) * db.DAY
         db.save()
-        text = "✅ <b>To'lov tasdiqlandi!</b>\n\nQuyidagi shaxsiy havolalarni bosing. Kanalga kirish so'rovingiz avtomatik tasdiqlanadi:\n\n"
-        text += "\n".join(f"📢 <a href=\"{html.escape(link, quote=True)}\">{html.escape(cid)} kanaliga kirish</a>" for cid, link in links.items())
-        text += f"\n\n💎 Tarif: {html.escape(payment['tier'])}\n📅 Amal qilish muddati: {db.date(payment['expires'])} gacha."
-        await common_notify(c.bot, int(payment["user"]), text)
+        uid = int(payment["user"])
+        payment["link_messages"] = {}
+        intro = (
+            "✅ <b>To'lov tasdiqlandi!</b>\\n\\n"
+            "Maxfiy kanalga kirish uchun quyidagi <b>Kanal</b> yozuvini bosing. "
+            "Havola nusxalash va ulashishdan himoyalangan. "
+            "Kanalga muvaffaqiyatli kirganingizdan so'ng bu xabar avtomatik o'chiriladi.\\n\\n"
+        )
+        for cid, link in links.items():
+            sent = await c.bot.send_message(
+                uid,
+                intro + f'🔒 <a href="{html.escape(link, quote=True)}">Kanal</a>'
+                + f"\\n\\n💎 Tarif: {html.escape(payment['tier'])}"
+                + f"\\n📅 Amal qilish muddati: {db.date(payment['expires'])} gacha.",
+                disable_web_page_preview=True,
+                protect_content=True,
+            )
+            payment["link_messages"][cid] = sent.message_id
+        db.save()
         await c.message.edit_caption((c.message.caption or "") + "\n\n✅ TASDIQLANDI")
         await c.answer("Tasdiqlandi; shaxsiy havolalar yuborildi")
 
@@ -279,9 +294,19 @@ def build(token):
                 found = payment; break
         if found:
             await req.bot.approve_chat_join_request(req.chat.id, uid)
-            try: await req.bot.revoke_chat_invite_link(req.chat.id, link)
-            except Exception: pass
-            found.setdefault("joined_channels", []).append(str(req.chat.id))
+            try:
+                await req.bot.revoke_chat_invite_link(req.chat.id, link)
+            except Exception:
+                pass
+            cid = str(req.chat.id)
+            found.setdefault("joined_channels", []).append(cid)
+            # Foydalanuvchiga yuborilgan himoyalangan "Kanal" xabarini o'chirish.
+            message_id = found.setdefault("link_messages", {}).pop(cid, None)
+            if message_id:
+                try:
+                    await req.bot.delete_message(uid, int(message_id))
+                except Exception:
+                    pass
             db.save()
         else:
             await req.bot.decline_chat_join_request(req.chat.id, uid)
