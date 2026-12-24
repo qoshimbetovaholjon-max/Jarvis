@@ -406,9 +406,17 @@ def bot_card(b: dict):
 @flow_r.callback_query(F.data.startswith("new:"))
 async def new_cb(c: CallbackQuery, state: FSMContext):
     kind = c.data[4:]
+
+    async def show(text, **kw):
+        # Menyu rasm bilan yuborilgan: rasmli xabarda edit_text ishlamaydi.
+        if c.message.photo:
+            await c.message.edit_reply_markup(reply_markup=None)
+            return await c.message.answer(text, **kw)
+        return await c.message.edit_text(text, **kw)
+
     if kind == "cancel":
         await state.clear()
-        await c.message.edit_text("Bekor qilindi.")
+        await show("Bekor qilindi.")
         return await c.answer()
     uid = c.from_user.id
     limit = db.S()["max_bots"]
@@ -419,7 +427,7 @@ async def new_cb(c: CallbackQuery, state: FSMContext):
     emoji, name = TYPES[kind]
     kb = InlineKeyboardBuilder()
     kb.button(text="Bekor qilish", callback_data="new:cancel")
-    await c.message.edit_text(
+    await show(
         f"🚀 <b>Yangi bot yaratish: «{name}»</b>\n\n"
         "Token olish uchun @BotFather ga kiring:\n"
         "1. @BotFather → /newbot\n"
