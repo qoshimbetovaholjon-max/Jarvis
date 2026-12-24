@@ -38,8 +38,9 @@ DESC = {
     "mafia": "🎭 <b>Mafia bot:</b> guruhda mafia o'yini: rollar, tun va kun, ovoz berish, g'olib.",
     "referat": "📝 <b>Referat bot:</b> mavzu bo'yicha sun'iy intellekt referat yozib, Word fayl qilib beradi.",
     "circle": "🔵 <b>Yumaloq video bot:</b> oddiy videoni Telegram'dagi yumaloq videoga aylantiradi.",
+    "vipbot": "💎 <b>VIP bot:</b> ko'p kanalli VIP obuna, chekni admin tasdiqlashi, shaxsiy kanal taklif havolalari va tariflar.",
 }
-for _name, _emoji, _title in (("mafia", "🎭", "Mafia bot"), ("referat", "📝", "Referat bot"), ("circle", "🔵", "Yumaloq video bot")):
+for _name, _emoji, _title in (("mafia", "🎭", "Mafia bot"), ("referat", "📝", "Referat bot"), ("circle", "🔵", "Yumaloq video bot"), ("vipbot", "💎", "VIP bot")):
     try:
         MODULES[_name] = importlib.import_module(_name)
         TYPES[_name] = (_emoji, _title)
@@ -95,8 +96,14 @@ def is_running(token: str) -> bool:
 
 
 async def run_child(token: str):
-    b = db.data["bots"][token]
-    module = MODULES.get(b["type"], anime)
+    b = db.data["bots"].get(token)
+    if not b:
+        logging.info("Bot yozuvdan o'chirilgan, ishga tushirish bekor qilindi.")
+        return
+    module = MODULES.get(b.get("type"))
+    if module is None:
+        logging.error("@%s uchun modul topilmadi: %s. Boshqa bot moduliga yo'naltirilmadi.", b.get("username"), b.get("type"))
+        return
     bot = Bot(token, default=HTML)
     ui.install(bot)
     try:
@@ -247,7 +254,8 @@ async def new_bot(m: Message, state: FSMContext):
         "🚀 <b>Yangi bot yaratish</b>\n\n"
         "Shablonni tanlang:\n\n"
         + "\n".join(DESC[k] for k in TYPES) + "\n\n"
-        f"🎁 Dastlabki <b>{s['trial_days']} kun bepul</b>, keyin {s['period_days']} kunlik narx balansdan yechiladi.",
+        f"🎁 Kino va Anime botlar uchun dastlabki <b>{s['trial_days']} kun bepul</b>. "
+        f"Boshqa botlar yaratishda birinchi davr to'lovi darhol balansdan yechiladi ({s['period_days']} kun).",
         reply_markup=kb.as_markup(),
     )
 
@@ -306,8 +314,8 @@ async def guide(m: Message, state: FSMContext):
         "1️⃣ @BotFather ga kirib, /newbot orqali yangi bot oching va tokenni oling.\n"
         f"2️⃣ «{BTN_NEW}» → shablonni tanlang → tokenni yuboring.\n"
         "3️⃣ Botingizga kirib /admin yozing va sozlang: kontent, majburiy obuna, adminlar.\n\n"
-        f"💰 Dastlabki {s['trial_days']} kun bepul. Keyin har {s['period_days']} kunda narx hisobingizdan "
-        "avtomatik yechiladi (" + ", ".join(f"{n}: {money(s['price_' + k])}" for k, (e, n) in TYPES.items()) + ").\n"
+        f"💰 Kino va Anime uchun {s['trial_days']} kun sinov muddati. Boshqa botlar birinchi davr uchun oldindan to'lanadi. "
+        f"Keyin har {s['period_days']} kunda narx balansdan yechiladi (" + ", ".join(f"{n}: {money(s['price_' + k])}" for k, (e, n) in TYPES.items()) + ").\n"
         f"Hisob yetarli bo'lmasa bot to'xtaydi; to'ldirsangiz avtomatik qayta ishga tushadi."
     )
 
@@ -400,7 +408,20 @@ async def got_token(m: Message, state: FSMContext):
             await test.session.close()
     except Exception:
         return await status.edit_text("❌ Token noto'g'ri. Qayta yuboring yoki /cancel")
+    # Kino/Anime sinov bilan; boshqa shablonlar uchun birinchi davr to'lovi oldindan olinadi.
+    price = int(db.S()[f"price_{kind}"])
+    owner = db.user(m.from_user.id)
+    if kind not in ("kino", "anime") and m.from_user.id not in ADMINS and owner["balance"] < price:
+        await state.clear()
+        return await status.edit_text(
+            f"❌ {TYPES[kind][1]} yaratish uchun balans yetarli emas.\n"
+            f"Kerak: {money(price)}\nBalansingiz: {money(owner['balance'])}\n\n"
+            f"Avval «{BTN_TOPUP}» orqali balansni to'ldiring, keyin botni qayta ulang."
+        )
     b = db.make_bot(m.from_user.id, kind, me.username)
+    if kind not in ("kino", "anime") and m.from_user.id not in ADMINS:
+        owner["balance"] -= price
+        b["first_period_paid"] = True
     db.data["bots"][token] = b
     db.save()
     start_child(token)
@@ -413,12 +434,13 @@ async def got_token(m: Message, state: FSMContext):
         "mafia": "sozlamalarni ko'ring, so'ng botni guruhga qo'shib /game yozing",
         "referat": "kunlik limit va Gemini kalitini sozlang",
         "circle": "kunlik limitni sozlang",
+        "vipbot": "kanallarni ulang va tariflarni yarating",
     }.get(kind, "botni sozlang")
     await ui.answer_fx(
         m,
-        f"✅ {emoji} <b>@{me.username}</b> tayyor!\n\n"
-        f"🎁 Bepul muddat: {db.date(b['expires'])} gacha.\n\n"
-        f"Endi @{me.username} ga kiring va <b>/admin</b> yozing: {todo}.",
+        (f"✅ {emoji} <b>@{me.username}</b> tayyor!\n\n" +
+         (f"🎁 Sinov muddati: {db.date(b['expires'])} gacha.\n\n" if kind in ("kino", "anime") else f"💳 Birinchi {db.S()['period_days']} kunlik to'lov olindi: {money(price) if m.from_user.id not in ADMINS else 'Admin uchun bepul'}.\n\n") +
+         f"Endi @{me.username} ga kiring va <b>/admin</b> yozing: {todo}."),
         "party",
         reply_markup=menu(m.from_user.id),
     )
@@ -553,6 +575,7 @@ NUM = {
     "price_mafia": "🎭 Mafia bot narxi",
     "price_referat": "📝 Referat bot narxi",
     "price_circle": "🔵 Yumaloq video narxi",
+    "price_vipbot": "💎 VIP bot narxi",
     "period_days": "📅 Davr (kun)",
     "trial_days": "🎁 Sinov (kun)",
     "max_bots": "🤖 Bot limiti",

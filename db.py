@@ -15,6 +15,7 @@ DEFAULTS = {
     "price_mafia": 25000,
     "price_referat": 50000,
     "price_circle": 20000,
+    "price_vipbot": 30000,
     "period_days": 30,
     "trial_days": 3,
     "max_bots": 3,
@@ -95,7 +96,8 @@ def make_bot(owner: int, kind: str, username: str) -> dict:
         "owner": owner,
         "type": kind,  # "kino" yoki "anime"
         "username": username,
-        "expires": time.time() + S()["trial_days"] * DAY,
+        # Faqat Kino va Anime uchun sinov muddati; boshqa botlar birinchi davr uchun darhol to'lanadi.
+        "expires": time.time() + (S()["trial_days"] * DAY if kind in ("kino", "anime") else S()["period_days"] * DAY),
         "blocked": False,
         "notified": False,
         "warned": False,
@@ -106,4 +108,7 @@ def make_bot(owner: int, kind: str, username: str) -> dict:
         "next_code": 1,
         "movies": {},
         "animes": {},
+        "vip_channels": [],
+        "vip_tiers": {},
+        "vip_payments": {},
     }

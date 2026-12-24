@@ -52,14 +52,24 @@ async def show(bot, chat_id, b, code):
 def build(token):
     dp=Dispatcher(storage=MemoryStorage()); ar=Router()
     only_admin=lambda e: bool(e.from_user) and is_admin(bot_rec(token),e.from_user.id)
-    ar.message.filter(only_admin); ar.callback_query.filter(only_admin); common.add_admin(ar,token,panel)
-    @ar.message(F.text == '➕ Kontent qoʻshish')
+    ar.message.filter(only_admin); ar.callback_query.filter(only_admin)
+    def kino_admin_keyboard():
+        from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+        return ReplyKeyboardMarkup(keyboard=[
+            [KeyboardButton(text="📊 Statistika"), KeyboardButton(text="👥 Foydalanuvchilar")],
+            [KeyboardButton(text="📢 Majburiy obuna"), KeyboardButton(text="➕ Admin qoʻshish")],
+            [KeyboardButton(text="➕ Kino qoʻshish"), KeyboardButton(text="🎞 Qism qoʻshish")],
+            [KeyboardButton(text="🗑 Kino oʻchirish")],
+            [KeyboardButton(text="💎 VIP berish"), KeyboardButton(text="⬅️ Panelni yopish")],
+        ], resize_keyboard=True)
+    common.add_admin(ar,token,panel,kino_admin_keyboard)
+    @ar.message(F.text == '➕ Kino qoʻshish')
     async def add_from_keyboard(m,state):
         await state.set_state(K.code); await m.answer('🔢 Yangi kino kodi:')
     @ar.message(F.text == '🎞 Qism qoʻshish')
     async def add_episode_from_keyboard(m,state):
         await state.set_state(K.addcode); await m.answer('🎞 Qism qoʻshiladigan kino kodini yuboring:')
-    @ar.message(F.text == '🗑 Kontent oʻchirish')
+    @ar.message(F.text == '🗑 Kino oʻchirish')
     async def delete_from_keyboard(m,state):
         await state.set_state(K.delcode); await m.answer('🗑 Oʻchiriladigan kino kodini yuboring:')
 

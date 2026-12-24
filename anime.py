@@ -47,10 +47,14 @@ def build(token):
     ar.message.filter(only_admin); ar.callback_query.filter(only_admin)
 
     def anime_admin_keyboard():
-        base = common.admin_keyboard()
-        rows = [list(row) for row in base.keyboard]
-        rows.append([KeyboardButton(text='📡 Kanalni sozlash'), KeyboardButton(text='📣 Kanalga post')])
-        return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+        return ReplyKeyboardMarkup(keyboard=[
+            [KeyboardButton(text='📊 Statistika'), KeyboardButton(text='👥 Foydalanuvchilar')],
+            [KeyboardButton(text='📢 Majburiy obuna'), KeyboardButton(text='➕ Admin qoʻshish')],
+            [KeyboardButton(text='➕ Anime qoʻshish'), KeyboardButton(text='🎞 Qism qoʻshish')],
+            [KeyboardButton(text='🗑 Anime oʻchirish')],
+            [KeyboardButton(text='📡 Kanalni sozlash'), KeyboardButton(text='📣 Kanalga post')],
+            [KeyboardButton(text='💎 VIP berish'), KeyboardButton(text='⬅️ Panelni yopish')],
+        ], resize_keyboard=True)
 
     common.add_admin(ar,token,panel,anime_admin_keyboard)
 
@@ -72,13 +76,13 @@ def build(token):
         await state.set_state(A.postcode)
         await m.answer('📣 Kanalga joylanadigan anime kodini yuboring:')
 
-    @ar.message(F.text == '➕ Kontent qoʻshish')
+    @ar.message(F.text == '➕ Anime qoʻshish')
     async def add_from_keyboard(m,state):
         await state.set_state(A.code); await m.answer('🔢 Yangi anime kodi:')
     @ar.message(F.text == '🎞 Qism qoʻshish')
     async def add_episode_from_keyboard(m,state):
         await state.set_state(A.addcode); await m.answer('🎞 Qism qoʻshiladigan anime kodini yuboring:')
-    @ar.message(F.text == '🗑 Kontent oʻchirish')
+    @ar.message(F.text == '🗑 Anime oʻchirish')
     async def delete_from_keyboard(m,state):
         await state.set_state(A.delcode); await m.answer('🗑 Oʻchiriladigan anime kodini yuboring:')
 

@@ -21,6 +21,11 @@ def bot_rec(token: str) -> dict:
     b.setdefault("admins", [])
     b.setdefault("channels", [])
     b.setdefault("vip_users", {})
+    b.setdefault("movies", {})
+    b.setdefault("animes", {})
+    b.setdefault("vip_channels", [])
+    b.setdefault("vip_tiers", {})
+    b.setdefault("vip_payments", {})
     return b
 
 def is_admin(b: dict, uid: int) -> bool:
@@ -48,8 +53,6 @@ def admin_keyboard():
         [KeyboardButton(text="📊 Statistika"), KeyboardButton(text="👥 Foydalanuvchilar")],
         [KeyboardButton(text="📢 Majburiy obuna"), KeyboardButton(text="➕ Admin qoʻshish")],
         [KeyboardButton(text="💎 VIP berish"), KeyboardButton(text="⬅️ Panelni yopish")],
-        [KeyboardButton(text="➕ Kontent qoʻshish"), KeyboardButton(text="🎞 Qism qoʻshish")],
-        [KeyboardButton(text="🗑 Kontent oʻchirish")],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -64,18 +67,21 @@ def add_admin(router, token, panel, keyboard_factory=None):
     async def open_panel(m):
         b = bot_rec(token)
         text, markup = panel(b)
-        await m.answer("⁠", reply_markup=get_admin_keyboard())
+        await m.answer(text, reply_markup=markup)
+        await m.answer("🛠 <b>Amallar paneli</b>", reply_markup=get_admin_keyboard())
 
     @router.message(F.text == "📊 Statistika")
     async def admin_stats(m):
         b = bot_rec(token)
-        content_key = "movies" if b.get("type") == "kino" else "animes"
-        content = b.get(content_key, {})
+        kind = b.get("type")
+        content_key = "movies" if kind == "kino" else "animes" if kind == "anime" else None
+        content = b.get(content_key, {}) if content_key else {}
         episodes = sum(len(x.get("episodes", [])) for x in content.values())
+        label = "KINO" if kind == "kino" else "ANIME" if kind == "anime" else str(kind or "BOT").upper()
+        extra = f"\n📚 Kontent: {len(content)}\n🎞 Qismlar: {episodes}" if content_key else ""
         await m.answer(
-            f"📊 <b>{'KINO' if b.get('type') == 'kino' else 'ANIME'} STATISTIKASI</b>\n\n"
-            f"🎬 Kontent: {len(content)}\n🎞 Qismlar: {episodes}\n"
-            f"👥 Foydalanuvchilar: {len(b.get('users', []))}\n"
+            f"📊 <b>{label} STATISTIKASI</b>\n\n"
+            f"👥 Foydalanuvchilar: {len(b.get('users', []))}{extra}\n"
             f"💎 VIP: {sum(1 for v in b.get('vip_users', {}).values() if float(v or 0) > time.time())}",
             reply_markup=get_admin_keyboard())
 
@@ -153,10 +159,6 @@ def add_admin(router, token, panel, keyboard_factory=None):
         from aiogram.types import ReplyKeyboardRemove
         await m.answer("Admin panel yopildi.", reply_markup=ReplyKeyboardRemove())
 
-    @router.message(F.text == "➕ Kontent qoʻshish")
-    async def add_content_shortcut(m):
-        await m.answer("Kontent qoʻshish uchun /admin panelidagi tegishli amalni tanlang. Qoʻshimcha boshqaruv keyingi yangilanishda.")
-
     @router.callback_query(F.data == "common:vip")
     async def vip_start(c, state):
         await state.set_state(VipState.user_id)
@@ -188,8 +190,10 @@ def add_admin(router, token, panel, keyboard_factory=None):
 
     @router.message(Command("cancel"))
     async def cancel_vip(m, state):
-        if await state.get_state() in (VipState.user_id.state, VipState.days.state):
-            await state.clear(); await m.answer("Bekor qilindi.")
+        # Bitta /cancel barcha shablonlarning (Kino, Anime, VIP va boshqalar) FSM holatini bekor qiladi.
+        if await state.get_state() is not None:
+            await state.clear()
+            await m.answer("❎ Amal bekor qilindi.")
 
 
 def add_user(router, token, menu):
