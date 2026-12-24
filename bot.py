@@ -24,7 +24,6 @@ import importlib
 import db
 import kino
 import ui
-import stickers
 from db import money
 
 BUILDER_TOKEN = os.environ["BUILDER_TOKEN"]
@@ -264,7 +263,6 @@ async def start(m: Message, command: CommandObject, state: FSMContext):
             r["balance"] += bonus
             db.save()
             await notify(m.bot, ref, f"🎉 Yangi referal! Hisobingizga {money(bonus)} qo'shildi.")
-    await stickers.send(m.bot, uid, "robot")
     await ui.answer_fx(m, WELCOME, "fire", reply_markup=menu(uid))
 
 
@@ -276,7 +274,6 @@ async def cancel(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_NEW)
 async def new_bot(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "robot")
     await state.clear()
     s = db.S()
     kb = InlineKeyboardBuilder()
@@ -299,7 +296,6 @@ async def new_bot(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_MY)
 async def my_bots(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "robot")
     await state.clear()
     text, kb = my_list(m.from_user.id)
     await m.answer(text, reply_markup=kb)
@@ -307,7 +303,6 @@ async def my_bots(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_ACC)
 async def account(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "profile")
     await state.clear()
     uid = m.from_user.id
     u = db.user(uid)
@@ -322,7 +317,6 @@ async def account(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_TOPUP)
 async def topup(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "wallet")
     await state.clear()
     await state.set_state(T.amount)
     await m.answer(
@@ -334,7 +328,6 @@ async def topup(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_REF)
 async def referral(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "gift")
     await state.clear()
     uid = m.from_user.id
     me = await m.bot.get_me()
@@ -348,7 +341,6 @@ async def referral(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_HELP)
 async def guide(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "info")
     await state.clear()
     s = db.S()
     await m.answer(
@@ -364,7 +356,6 @@ async def guide(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_SUP)
 async def support(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "help")
     await state.clear()
     await m.answer(f"🛟 Savol va takliflar uchun: {html.escape(str(db.S()['support']))}")
 
@@ -660,7 +651,6 @@ def back_kb():
 @admin_r.message(Command("admin"))
 @admin_r.message(F.text == BTN_ADMIN)
 async def a_panel(m: Message, state: FSMContext):
-    await stickers.send(m.bot, m.chat.id, "gear")
     await state.clear()
     kb = ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="Statistika"), KeyboardButton(text="Botlar")],

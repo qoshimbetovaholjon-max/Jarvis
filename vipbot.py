@@ -11,8 +11,6 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, InlineKeyboardBut
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 import db
 import common
-import stickers
-
 class V(StatesGroup):
     channel = State()
     tier = State()
@@ -48,7 +46,6 @@ def build(token):
     @admin.message(Command("admin"))
     @admin.message(F.text == "Admin panel")
     async def admin_panel(m, state):
-        await stickers.send(m.bot, m.chat.id, "gear")
         await state.clear()
         await m.answer(
             "<b>VIP BOT BOSHQARUVI</b> · <code>v3.5V</code>\n\n"
@@ -241,7 +238,6 @@ def build(token):
 
     @user.message(CommandStart())
     async def start(m):
-        await stickers.send(m.bot, m.chat.id, "vip")
         common.register(b, m.from_user.id)
         plans = _plans(b)
         if not plans:

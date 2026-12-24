@@ -10,8 +10,6 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, BufferedInputFile
 from google import genai
 from docx import Document
 import common
-import stickers
-
 class R(StatesGroup):
     topic = State()
     length = State()
@@ -36,7 +34,6 @@ def build(token):
     @ur.message(CommandStart())
     async def start(m):
         common.register(b, m.from_user.id)
-        await stickers.send(m.bot, m.chat.id, "document")
         await m.answer("<b>Ko'p tilli Referat bot</b> · <code>v3.5V</code>\n\nMavzuni yuboring — Gemini AI referatni mavzu tilida tayyorlaydi.", reply_markup=menu(is_admin(m.from_user.id)))
 
     @ur.message(F.text == "Yordam")

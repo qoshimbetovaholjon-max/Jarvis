@@ -27,8 +27,6 @@ import common
 import db
 import ui
 from common import bot_rec, is_admin, is_vip
-import stickers
-
 log = logging.getLogger("circle")
 
 MAX_DOWNLOAD = 20 * 1024 * 1024  # Telegram Bot API: botlar 20 MB gacha fayl yuklab oladi
@@ -225,7 +223,6 @@ def build(token: str) -> Dispatcher:
 
     @user_r.message(CommandStart())
     async def start(m: Message, state: FSMContext):
-        await stickers.send(m.bot, m.chat.id, "video")
         await state.clear()
         if not await allowed(m):
             return

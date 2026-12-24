@@ -9,8 +9,6 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 import common, db
 from common import bot_rec, is_admin
-import stickers
-
 class K(StatesGroup):
     code = State(); poster = State(); title = State(); desc = State(); video = State(); epnum = State(); addcode = State(); delcode = State()
 
@@ -132,7 +130,7 @@ def build(token):
         b=bot_rec(token); common.register(b,m.from_user.id); return await common.gate(m.bot,b,m.from_user.id,m)
     @ur.message(CommandStart())
     async def start(m):
-        if await allowed(m): b=bot_rec(token); await stickers.send(m.bot, m.chat.id, "movie"); await m.answer(f"{b['greeting']}\n\n✨ <b>v3.5V</b>",reply_markup=menu(b,m.from_user.id))
+        if await allowed(m): b=bot_rec(token); await m.answer(f"{b['greeting']}\n\n✨ <b>v3.5V</b>",reply_markup=menu(b,m.from_user.id))
     @ur.message(F.text=='Qidirish')
     async def ask(m): await m.answer('🔎 Kino kodini yoki nomini yuboring:')
     @ur.message(F.text=='Top kinolar')
