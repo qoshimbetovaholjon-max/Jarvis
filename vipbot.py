@@ -58,27 +58,52 @@ def build(token):
     @admin.message(F.text == "📢 Kanal qo'shish")
     async def add_channel(m, state):
         await state.set_state(V.channel)
-        await m.answer("Kanal @username yoki -100... ID sini yuboring. Bot kanalda admin bo'lishi va taklif havolalari yaratish huquqiga ega bo'lishi kerak.")
+        await m.answer(
+            "🔒 <b>Maxfiy VIP kanal qo'shish</b>\n\n"
+            "1. VIP botni maxfiy kanalingizga administrator qiling.\n"
+            "2. Botga <b>Taklif havolalarini yaratish</b> va <b>Obunachilarni bloklash</b> huquqlarini bering.\n"
+            "3. Kanal ichidagi istalgan postni shu botga forward qiling.\n\n"
+            "Yoki kanal ID sini yuboring (masalan: <code>-1001234567890</code>).\n"
+            "Ommaviy @username qabul qilinmaydi.")
 
-    @admin.message(V.channel, F.text)
+    @admin.message(V.channel)
     async def save_channel(m, state):
-        raw = m.text.strip()
+        raw = (m.text or "").strip()
+        chat_ref = None
+        origin = getattr(m, "forward_origin", None)
+        if origin is not None and getattr(origin, "type", None) == "channel":
+            chat_ref = origin.chat.id
+        elif getattr(m, "forward_from_chat", None) is not None:
+            chat_ref = m.forward_from_chat.id
+        elif raw and raw.startswith("-100") and raw[1:].isdigit():
+            chat_ref = raw
+        elif raw:
+            return await m.answer("❌ Maxfiy kanal uchun @username emas, kanal postini forward qiling yoki -100... ID yuboring.")
+        else:
+            return await m.answer("❌ Kanal postini forward qiling yoki -100... ID yuboring.")
+
         try:
-            chat = await m.bot.get_chat(raw)
+            chat = await m.bot.get_chat(chat_ref)
+            if chat.type != "channel":
+                return await m.answer("❌ Bu Telegram kanali emas. Maxfiy kanal postini forward qiling.")
+            if getattr(chat, "username", None):
+                return await m.answer("❌ Bu ommaviy kanal. Iltimos, username'siz maxfiy kanalni ulang.")
             me = await m.bot.get_me()
             member = await m.bot.get_chat_member(chat.id, me.id)
             if member.status not in ("administrator", "creator"):
-                return await m.answer("Bot avval kanalga administrator qilib qo'shilishi kerak.")
+                return await m.answer("❌ VIP bot avval maxfiy kanalga administrator qilib qo'shilishi kerak.")
             if not getattr(member, "can_invite_users", False) and member.status != "creator":
-                return await m.answer("Botga foydalanuvchi taklif qilish huquqini ham bering.")
+                return await m.answer("❌ Botga 'Taklif havolalarini yaratish' huquqini bering.")
+            if not getattr(member, "can_restrict_members", False) and member.status != "creator":
+                return await m.answer("⚠️ Botda 'Obunachilarni bloklash' huquqi yo'q. VIP muddati tugaganda kanalga kirish avtomatik yopilmasligi mumkin. Huquqni berib, qayta ulang.")
         except Exception as e:
-            return await m.answer("Kanalni tekshirib bo'lmadi: " + html.escape(str(e)[:250]))
+            return await m.answer("Maxfiy kanalni tekshirib bo'lmadi. Bot kanalga admin qilinganini va ID to'g'riligini tekshiring: " + html.escape(str(e)[:220]))
         cid = str(chat.id)
         if cid not in _channels(b):
             _channels(b).append(cid)
             db.save()
         await state.clear()
-        await m.answer(f"✅ Kanal qo'shildi: {html.escape(chat.title or cid)}", reply_markup=_admin_kb())
+        await m.answer(f"✅ Maxfiy kanal ulandi: <b>{html.escape(chat.title or cid)}</b>\n🔒 Kanal ID: <code>{cid}</code>", reply_markup=_admin_kb())
 
     @admin.message(F.text == "📋 Kanallar")
     async def list_channels(m):
