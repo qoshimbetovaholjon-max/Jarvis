@@ -15,7 +15,7 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import MenuButtonDefault
+from aiogram.types import MenuButtonDefault, FSInputFile
 from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup, ReplyKeyboardRemove
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -284,14 +284,23 @@ async def new_bot(m: Message, state: FSMContext):
             kb.button(text=f"{TYPES[k][0]} {TYPES[k][1]} · {money(s['price_' + k])}", callback_data=f"new:{k}")
     kb.button(text="Bekor qilish", callback_data="new:cancel")
     kb.adjust(1)
-    await m.answer(
-        "🚀 <b>Yangi bot yaratish</b>\n\n"
-        "Shablonni tanlang:\n\n"
-        + "\n".join(DESC[k] for k in TYPES) + "\n\n"
+    caption = (
         f"🎁 Kino va Anime botlar uchun dastlabki <b>{s['trial_days']} kun bepul</b>. "
-        f"Boshqa botlar yaratishda birinchi davr to'lovi darhol balansdan yechiladi ({s['period_days']} kun).",
-        reply_markup=kb.as_markup(),
+        f"Boshqa botlar yaratishda birinchi davr to'lovi darhol balansdan yechiladi ({s['period_days']} kun)."
     )
+    panel_path = Path(__file__).parent / "assets" / "bot_templates_panel.png"
+    if panel_path.exists():
+        await m.answer_photo(
+            FSInputFile(panel_path),
+            caption=caption,
+            reply_markup=kb.as_markup(),
+        )
+    else:
+        await m.answer(
+            "🚀 <b>Yangi bot yaratish</b>\\n\\nShablonni tanlang:\\n\\n"
+            + "\\n".join(DESC[k] for k in TYPES) + "\\n\\n" + caption,
+            reply_markup=kb.as_markup(),
+        )
 
 
 @menu_r.message(F.text == BTN_MY)
