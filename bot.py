@@ -297,8 +297,8 @@ async def new_bot(m: Message, state: FSMContext):
         )
     else:
         await m.answer(
-            "🚀 <b>Yangi bot yaratish</b>\\n\\nShablonni tanlang:\\n\\n"
-            + "\\n".join(DESC[k] for k in TYPES) + "\\n\\n" + caption,
+            "🚀 <b>Yangi bot yaratish</b>\n\nShablonni tanlang:\n\n"
+            + "\n".join(DESC[k] for k in TYPES) + "\n\n" + caption,
             reply_markup=kb.as_markup(),
         )
 
