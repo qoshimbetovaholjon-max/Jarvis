@@ -49,7 +49,7 @@ def build(token):
     async def admin_panel(m, state):
         await state.clear()
         await m.answer(
-            "💎 <b>VIP BOT BOSHQARUVI</b>\n\n"
+            "💎 <b>VIP BOT BOSHQARUVI</b> · <code>v3.5V</code>\n\n"
             f"📢 Kanallar: {len(_channels(b))}\n"
             f"💎 Tariflar: {len(_plans(b))}\n"
             f"🧾 Kutilayotgan cheklar: {sum(x.get('status') == 'pending' for x in b.setdefault('vip_payments', {}).values())}",
@@ -242,12 +242,12 @@ def build(token):
         common.register(b, m.from_user.id)
         plans = _plans(b)
         if not plans:
-            return await m.answer("💎 VIP obuna xizmati. Tariflar hozircha sozlanmagan.")
+            return await m.answer("💎 <b>VIP obuna</b> · <code>v3.5V</code>\nTariflar hozircha sozlanmagan.")
         kb = InlineKeyboardBuilder()
         for name, item in plans.items():
             kb.button(text=f"{name} · {db.money(item['price'])}", callback_data="vbuy:" + name[:45])
         kb.adjust(1)
-        await m.answer("💎 <b>VIP obunani tanlang</b>\n\nTarifni tanlang, to'lov qiling va chek rasmini yuboring.", reply_markup=kb.as_markup())
+        await m.answer("💎 <b>VIP obunani tanlang</b> · <code>v3.5V</code>\n\nTarifni tanlang, to'lov qiling va chek rasmini yuboring.", reply_markup=kb.as_markup())
 
     @user.callback_query(F.data.startswith("vbuy:"))
     async def buy(c, state):

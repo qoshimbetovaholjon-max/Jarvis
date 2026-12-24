@@ -235,7 +235,8 @@ class Adm(StatesGroup):
 menu_r = Router()
 
 WELCOME = (
-    "🤖 <b>Bot yasash platformasiga xush kelibsiz!</b>\n\n"
+    "🤖 <b>JARVIS BUILDER</b> <code>v3.5V</code>\n"
+    "<i>Zamonaviy botlar boshqaruv platformasi</i>\n\n"
     "Bu yerda o'z <b>Kino bot</b> yoki <b>Anime bot</b>ingizni bir necha daqiqada yaratasiz.\n\n"
     "🚀 <b>Nega aynan biz?</b>\n"
     "• <b>Tezkorlik:</b> tayyor shablon, bir zumda ishga tushadi.\n"

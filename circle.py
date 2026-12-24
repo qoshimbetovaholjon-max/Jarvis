@@ -228,7 +228,7 @@ def build(token: str) -> Dispatcher:
         if not await allowed(m):
             return
         b = bot_rec(token)
-        await ui.answer_fx(m, f"{b['greeting']}\n\n{HINT}", "fire", reply_markup=menu(b, m.from_user.id))
+        await ui.answer_fx(m, f"{b['greeting']}\n\n{HINT}\n\n✨ <b>v3.5V</b>", "fire", reply_markup=menu(b, m.from_user.id))
 
     @user_r.message(F.text == "ℹ️ Yordam")
     async def help_(m: Message):

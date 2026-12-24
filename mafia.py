@@ -18,7 +18,7 @@ def build(token):
     @ur.message(CommandStart())
     async def start(m):
         common.register(b, m.from_user.id)
-        await m.answer("🕵️ <b>Mafia o'yini</b>\n\nGuruhga meni qo'shing. Guruhda /mafia_open bilan ro'yxatdan o'tishni oching, /join bilan qatnashing.")
+        await m.answer("🕵️ <b>Mafia o'yini</b> · <code>v3.5V</code>\n\nGuruhga meni qo'shing. Guruhda /mafia_open bilan ro'yxatdan o'tishni oching, /join bilan qatnashing.")
 
     @ur.message(Command("mafia_open"))
     async def open_game(m):

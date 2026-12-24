@@ -35,7 +35,7 @@ def build(token):
     @ur.message(CommandStart())
     async def start(m):
         common.register(b, m.from_user.id)
-        await m.answer("📚 <b>Ko'p tilli Referat bot</b>\n\nMavzuni yuboring — Gemini AI referatni mavzu tilida tayyorlaydi.", reply_markup=menu(is_admin(m.from_user.id)))
+        await m.answer("📚 <b>Ko'p tilli Referat bot</b> · <code>v3.5V</code>\n\nMavzuni yuboring — Gemini AI referatni mavzu tilida tayyorlaydi.", reply_markup=menu(is_admin(m.from_user.id)))
 
     @ur.message(F.text == "ℹ️ Yordam")
     async def help_(m):

@@ -7,6 +7,9 @@ from aiogram.types import InlineKeyboardButton, KeyboardButton, ReplyKeyboardMar
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 import db
 
+BOT_VERSION = "3.5V"
+VERSION_LABEL = "✨ <b>Jarvis v3.5V</b>"
+
 class VipState(StatesGroup):
     user_id = State()
     days = State()
@@ -67,8 +70,9 @@ def add_admin(router, token, panel, keyboard_factory=None):
     async def open_panel(m):
         b = bot_rec(token)
         text, markup = panel(b)
+        text = f"{text}\n\n{VERSION_LABEL}"
         await m.answer(text, reply_markup=markup)
-        await m.answer("🛠 <b>Amallar paneli</b>", reply_markup=get_admin_keyboard())
+        await m.answer("🛠 <b>Amallar paneli</b> · v3.5V", reply_markup=get_admin_keyboard())
 
     @router.message(F.text == "📊 Statistika")
     async def admin_stats(m):
