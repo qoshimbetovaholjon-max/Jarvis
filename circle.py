@@ -27,6 +27,7 @@ import common
 import db
 import ui
 from common import bot_rec, is_admin, is_vip
+import stickers
 
 log = logging.getLogger("circle")
 
@@ -140,17 +141,17 @@ def left(b: dict, uid: int):
 
 # ---------- menyu / panel ----------
 def menu(b: dict, uid: int):
-    rows = [[KeyboardButton(text="📊 Limitim"), KeyboardButton(text="ℹ️ Yordam")]]
+    rows = [[KeyboardButton(text="Limitim"), KeyboardButton(text="Yordam")]]
     if is_admin(b, uid):
-        rows.append([KeyboardButton(text="⚙️ Admin panel")])
+        rows.append([KeyboardButton(text="Admin panel")])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
 def panel(b: dict):
     text = (
-        "⚙️ <b>Yumaloq video bot boshqaruvi</b>\n\n"
+        "<b>Yumaloq video bot boshqaruvi</b>\n\n"
         f"🔵 Aylantirilgan videolar: {b.get('converted', 0)}\n"
-        f"👥 Foydalanuvchilar: {len(b['users'])}\n"
+        f"Foydalanuvchilar: {len(b['users'])}\n"
         f"🔢 Kunlik bepul limit: {b.get('daily_limit', 10)}"
     )
     kb = InlineKeyboardBuilder()
@@ -162,8 +163,8 @@ def panel(b: dict):
 
 ERRORS = {
     "noffmpeg": "⚠️ Serverda ffmpeg o'rnatilmagan. Bot egasiga xabar bering.",
-    "novideo": "🎞 Bu fayl video emas yoki buzilgan.",
-    "probe": "🎞 Videoni o'qib bo'lmadi. Boshqa fayl yuboring.",
+    "novideo": "Bu fayl video emas yoki buzilgan.",
+    "probe": "Videoni o'qib bo'lmadi. Boshqa fayl yuboring.",
     "ffmpeg": "😔 Videoni aylantirib bo'lmadi. Boshqa video yuborib ko'ring.",
     "timeout": "⏱ Video juda uzoq aylantirildi va to'xtatildi. Qisqaroq video yuboring.",
 }
@@ -224,16 +225,17 @@ def build(token: str) -> Dispatcher:
 
     @user_r.message(CommandStart())
     async def start(m: Message, state: FSMContext):
+        await stickers.send(m.bot, m.chat.id, "video")
         await state.clear()
         if not await allowed(m):
             return
         b = bot_rec(token)
         await ui.answer_fx(m, f"{b['greeting']}\n\n{HINT}\n\n✨ <b>v3.5V</b>", "fire", reply_markup=menu(b, m.from_user.id))
 
-    @user_r.message(F.text == "ℹ️ Yordam")
+    @user_r.message(F.text == "Yordam")
     async def help_(m: Message):
         await m.answer(
-            "ℹ️ <b>Yordam</b>\n\n"
+            "<b>Yordam</b>\n\n"
             f"{HINT}\n\n"
             f"• Video <b>{MAX_SECONDS} soniya</b> bo'lishi kerak (uzunroq bo'lsa, boshidan {MAX_SECONDS} soniyasi olinadi)\n"
             "• Fayl hajmi <b>20 MB</b> gacha (Telegram cheklovi)\n"
@@ -241,14 +243,14 @@ def build(token: str) -> Dispatcher:
             "• GIF va video-fayllar ham qabul qilinadi"
         )
 
-    @user_r.message(F.text == "📊 Limitim")
+    @user_r.message(F.text == "Limitim")
     async def my_limit(m: Message):
         b = bot_rec(token)
         lf = left(b, m.from_user.id)
         if lf is None:
             return await m.answer("♾ Sizda cheksiz limit.")
         lim = int(b.get("daily_limit", 10))
-        await m.answer(f"📊 Bugungi limit: <b>{lim - lf}/{lim}</b> ishlatilgan. Qolgan: <b>{lf}</b>")
+        await m.answer(f"Bugungi limit: <b>{lim - lf}/{lim}</b> ishlatilgan. Qolgan: <b>{lf}</b>")
 
     @user_r.message(F.video_note)
     async def already_circle(m: Message):
@@ -260,7 +262,7 @@ def build(token: str) -> Dispatcher:
             return
         media = m.video or m.animation or m.document
         if m.document and not (m.document.mime_type or "").startswith("video/"):
-            return await m.answer("🎞 Iltimos, <b>video</b> yuboring.")
+            return await m.answer("Iltimos, <b>video</b> yuboring.")
         if (media.file_size or 0) > MAX_DOWNLOAD:
             mb = (media.file_size or 0) // (1024 * 1024)
             return await m.answer(
@@ -302,7 +304,7 @@ def build(token: str) -> Dispatcher:
                 except Exception:
                     raise ConvertError("download")
                 try:
-                    await status.edit_text(f"🎞 <b>Aylantirilmoqda...</b>\n{ui.bar(1, 3)}")
+                    await status.edit_text(f"<b>Aylantirilmoqda...</b>\n{ui.bar(1, 3)}")
                 except Exception:
                     pass
                 info = await to_circle(src, dst, mode)

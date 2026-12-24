@@ -1,4 +1,4 @@
-JARVIS BUILDER v3.5V
+MANO BUILDER BOT v3.5V
 ====================
 Versiya belgisi Builder, Kino, Anime, VIP va boshqa shablonlarning start/admin ekranlarida ko‘rsatiladi.
 

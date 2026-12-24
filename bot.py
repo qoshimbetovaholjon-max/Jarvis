@@ -24,6 +24,7 @@ import importlib
 import db
 import kino
 import ui
+import stickers
 from db import money
 
 BUILDER_TOKEN = os.environ["BUILDER_TOKEN"]
@@ -33,12 +34,12 @@ HTML = DefaultBotProperties(parse_mode=ParseMode.HTML)
 TYPES = {"kino": ("🎬", "Kino bot"), "anime": ("🎌", "Anime bot")}
 MODULES = {"kino": kino, "anime": anime}
 DESC = {
-    "kino": "🎬 <b>Kino bot:</b> kino kodi yoki nomi bilan qidiruv, top kinolar, majburiy obuna, admin panel.",
-    "anime": "🎌 <b>Anime bot:</b> poster, tavsif, qismlar, keyingi/oldingi qism, majburiy obuna, admin panel.",
+    "kino": "<b>Kino bot:</b> kino kodi yoki nomi bilan qidiruv, top kinolar, majburiy obuna, admin panel.",
+    "anime": "<b>Anime bot:</b> poster, tavsif, qismlar, keyingi/oldingi qism, majburiy obuna, admin panel.",
     "mafia": "🎭 <b>Mafia bot:</b> guruhda mafia o'yini: rollar, tun va kun, ovoz berish, g'olib.",
-    "referat": "📝 <b>Referat bot:</b> mavzu bo'yicha sun'iy intellekt referat yozib, Word fayl qilib beradi.",
+    "referat": "<b>Referat bot:</b> mavzu bo'yicha sun'iy intellekt referat yozib, Word fayl qilib beradi.",
     "circle": "🔵 <b>Yumaloq video bot:</b> oddiy videoni Telegram'dagi yumaloq videoga aylantiradi.",
-    "vipbot": "💎 <b>VIP bot:</b> ko'p kanalli VIP obuna, chekni admin tasdiqlashi, shaxsiy kanal taklif havolalari va tariflar.",
+    "vipbot": "<b>VIP bot:</b> ko'p kanalli VIP obuna, chekni admin tasdiqlashi, shaxsiy kanal taklif havolalari va tariflar.",
 }
 for _name, _emoji, _title in (("mafia", "🎭", "Mafia bot"), ("referat", "📝", "Referat bot"), ("circle", "🔵", "Yumaloq video bot"), ("vipbot", "💎", "VIP bot")):
     try:
@@ -52,14 +53,14 @@ def type_counts(bots) -> str:
     return "".join(f"{e} {n}: {sum(b['type'] == k for b in bots)}\n" for k, (e, n) in TYPES.items())
 
 
-BTN_NEW = "➕ Yangi bot"
-BTN_MY = "🤖 Botlarim"
-BTN_TOPUP = "💳 Pul kiritish"
-BTN_ACC = "👤 Kabinet"
-BTN_REF = "🎁 Bonuslar"
-BTN_HELP = "ℹ️ Qo'llanma"
-BTN_SUP = "❔ Murojaat"
-BTN_ADMIN = "⚙️ Admin panel"
+BTN_NEW = "Yangi bot"
+BTN_MY = "Botlarim"
+BTN_TOPUP = "Pul kiritish"
+BTN_ACC = "Kabinet"
+BTN_REF = "Bonuslar"
+BTN_HELP = "Qo'llanma"
+BTN_SUP = "Murojaat"
+BTN_ADMIN = "Admin panel"
 
 
 def menu(uid: int) -> ReplyKeyboardMarkup:
@@ -235,10 +236,10 @@ class Adm(StatesGroup):
 menu_r = Router()
 
 WELCOME = (
-    "🤖 <b>JARVIS BUILDER</b> <code>v3.5V</code>\n"
+    "<b>MANO BUILDER BOT</b> <code>v3.5V</code>\n"
     "<i>Zamonaviy botlar boshqaruv platformasi</i>\n\n"
     "Bu yerda o'z <b>Kino bot</b> yoki <b>Anime bot</b>ingizni bir necha daqiqada yaratasiz.\n\n"
-    "🚀 <b>Nega aynan biz?</b>\n"
+    "<b>Nega aynan biz?</b>\n"
     "• <b>Tezkorlik:</b> tayyor shablon, bir zumda ishga tushadi.\n"
     "• <b>Qulaylik:</b> barcha botlar bir joydan boshqariladi.\n"
     "• <b>Ishonchlilik:</b> server doim ishlab turadi.\n\n"
@@ -263,6 +264,7 @@ async def start(m: Message, command: CommandObject, state: FSMContext):
             r["balance"] += bonus
             db.save()
             await notify(m.bot, ref, f"🎉 Yangi referal! Hisobingizga {money(bonus)} qo'shildi.")
+    await stickers.send(m.bot, uid, "robot")
     await ui.answer_fx(m, WELCOME, "fire", reply_markup=menu(uid))
 
 
@@ -274,15 +276,16 @@ async def cancel(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_NEW)
 async def new_bot(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "robot")
     await state.clear()
     s = db.S()
     kb = InlineKeyboardBuilder()
-    kb.button(text=f"🎬 Kino bot · {money(s['price_kino'])}", callback_data="new:kino")
-    kb.button(text=f"🎌 Anime bot · {money(s['price_anime'])}", callback_data="new:anime")
+    kb.button(text=f"Kino bot · {money(s['price_kino'])}", callback_data="new:kino")
+    kb.button(text=f"Anime bot · {money(s['price_anime'])}", callback_data="new:anime")
     for k in TYPES:
         if k not in ("kino", "anime"):
             kb.button(text=f"{TYPES[k][0]} {TYPES[k][1]} · {money(s['price_' + k])}", callback_data=f"new:{k}")
-    kb.button(text="⬅️ Bekor qilish", callback_data="new:cancel")
+    kb.button(text="Bekor qilish", callback_data="new:cancel")
     kb.adjust(1)
     await m.answer(
         "🚀 <b>Yangi bot yaratish</b>\n\n"
@@ -296,6 +299,7 @@ async def new_bot(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_MY)
 async def my_bots(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "robot")
     await state.clear()
     text, kb = my_list(m.from_user.id)
     await m.answer(text, reply_markup=kb)
@@ -303,6 +307,7 @@ async def my_bots(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_ACC)
 async def account(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "profile")
     await state.clear()
     uid = m.from_user.id
     u = db.user(uid)
@@ -311,16 +316,17 @@ async def account(m: Message, state: FSMContext):
         f"🆔 ID: <code>{uid}</code>\n"
         f"💰 Balans: <b>{money(u['balance'])}</b>\n"
         f"🤖 Botlar: {len(db.bots_of(uid))}\n"
-        f"👥 Referallar: {u['refs']}"
+        f"Referallar: {u['refs']}"
     )
 
 
 @menu_r.message(F.text == BTN_TOPUP)
 async def topup(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "wallet")
     await state.clear()
     await state.set_state(T.amount)
     await m.answer(
-        "💳 <b>Pul kiritish</b>\n\n"
+        "<b>Pul kiritish</b>\n\n"
         f"Kiritmoqchi bo'lgan summani yuboring (so'mda).\nMinimal: {money(db.S()['min_topup'])}\n\n"
         "Bekor qilish: /cancel"
     )
@@ -328,19 +334,21 @@ async def topup(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_REF)
 async def referral(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "gift")
     await state.clear()
     uid = m.from_user.id
     me = await m.bot.get_me()
     await m.answer(
-        "👥 <b>Referal tizimi</b>\n\n"
+        "<b>Referal tizimi</b>\n\n"
         f"Taklif qilingan har bir do'stingiz uchun <b>{money(db.S()['ref_bonus'])}</b> olasiz.\n\n"
         f"🔗 Sizning havolangiz:\n<code>https://t.me/{me.username}?start=ref_{uid}</code>\n\n"
-        f"👥 Takliflaringiz: {db.user(uid)['refs']}"
+        f"Takliflaringiz: {db.user(uid)['refs']}"
     )
 
 
 @menu_r.message(F.text == BTN_HELP)
 async def guide(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "info")
     await state.clear()
     s = db.S()
     await m.answer(
@@ -356,6 +364,7 @@ async def guide(m: Message, state: FSMContext):
 
 @menu_r.message(F.text == BTN_SUP)
 async def support(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "help")
     await state.clear()
     await m.answer(f"🛟 Savol va takliflar uchun: {html.escape(str(db.S()['support']))}")
 
@@ -384,12 +393,12 @@ def bot_card(b: dict):
         f"Holat: {icon(b)}\n"
         f"📅 Muddat: {db.date(b['expires'])} gacha\n"
         f"💰 Narx: {money(s['price_' + b['type']])} / {s['period_days']} kun\n"
-        f"👥 Foydalanuvchilar: {len(b['users'])}"
+        f"Foydalanuvchilar: {len(b['users'])}"
     )
     kb = InlineKeyboardBuilder()
     kb.button(text="🔄 Uzaytirish", callback_data=f"ext:{b['username']}")
-    kb.button(text="🗑 O'chirish", callback_data=f"rm:{b['username']}")
-    kb.button(text="⬅️ Orqaga", callback_data="mb:list")
+    kb.button(text="O'chirish", callback_data=f"rm:{b['username']}")
+    kb.button(text="Orqaga", callback_data="mb:list")
     kb.adjust(2, 1)
     return text, kb.as_markup()
 
@@ -409,7 +418,7 @@ async def new_cb(c: CallbackQuery, state: FSMContext):
     await state.update_data(kind=kind)
     emoji, name = TYPES[kind]
     kb = InlineKeyboardBuilder()
-    kb.button(text="⬅️ Bekor qilish", callback_data="new:cancel")
+    kb.button(text="Bekor qilish", callback_data="new:cancel")
     await c.message.edit_text(
         f"🚀 <b>Yangi bot yaratish: «{name}»</b>\n\n"
         "Token olish uchun @BotFather ga kiring:\n"
@@ -460,7 +469,7 @@ async def got_token(m: Message, state: FSMContext):
     db.save()
     await start_child(token)
     await state.clear()
-    await ui.animate(status, ["🔌 Telegramga ulanmoqda...", "⚙️ Bot sozlanmoqda...", "🚀 Ishga tushirilmoqda..."], 0.7)
+    await ui.animate(status, ["🔌 Telegramga ulanmoqda...", "Bot sozlanmoqda...", "🚀 Ishga tushirilmoqda..."], 0.7)
     emoji, name = TYPES[kind]
     todo = {
         "kino": "kinolarni qo'shing",
@@ -473,7 +482,7 @@ async def got_token(m: Message, state: FSMContext):
     await ui.answer_fx(
         m,
         (f"✅ {emoji} <b>@{me.username}</b> tayyor!\n\n" +
-         (f"🎁 Sinov muddati: {db.date(b['expires'])} gacha.\n\n" if kind in ("kino", "anime") else f"💳 Birinchi {db.S()['period_days']} kunlik to'lov olindi: {money(price) if m.from_user.id not in ADMINS else 'Admin uchun bepul'}.\n\n") +
+         (f"🎁 Sinov muddati: {db.date(b['expires'])} gacha.\n\n" if kind in ("kino", "anime") else f"Birinchi {db.S()['period_days']} kunlik to'lov olindi: {money(price) if m.from_user.id not in ADMINS else 'Admin uchun bepul'}.\n\n") +
          f"Endi @{me.username} ga kiring va <b>/admin</b> yozing: {todo}."),
         "party",
         reply_markup=menu(m.from_user.id),
@@ -524,7 +533,7 @@ async def rm_cb(c: CallbackQuery):
         return await c.answer("Topilmadi", show_alert=True)
     kb = InlineKeyboardBuilder()
     kb.button(text="✅ Ha, o'chirish", callback_data=f"rmy:{b['username']}")
-    kb.button(text="⬅️ Yo'q", callback_data=f"mb:{b['username']}")
+    kb.button(text="Yo'q", callback_data=f"mb:{b['username']}")
     kb.adjust(1)
     await c.message.edit_text(
         f"⚠️ <b>@{b['username']}</b> butunlay o'chiriladi (barcha kontent va foydalanuvchilar bilan). Ishonchingiz komilmi?",
@@ -542,7 +551,7 @@ async def rmy_cb(c: CallbackQuery):
     db.data["bots"].pop(token, None)
     db.save()
     text, kb = my_list(c.from_user.id)
-    await c.message.edit_text("🗑 O'chirildi.\n\n" + text, reply_markup=kb)
+    await c.message.edit_text("O'chirildi.\n\n" + text, reply_markup=kb)
     await c.answer()
 
 
@@ -557,7 +566,7 @@ async def topup_amount(m: Message, state: FSMContext):
     await state.update_data(amount=amount)
     await state.set_state(T.check)
     await m.answer(
-        "💳 <b>To'lov ma'lumotlari</b>\n\n"
+        "<b>To'lov ma'lumotlari</b>\n\n"
         f"{html.escape(str(db.S()['card']))}\n\n"
         f"💰 Summa: <b>{money(amount)}</b>\n\n"
         "To'lovni amalga oshirgach, <b>chek skrinshotini</b> shu yerga yuboring 📸\n"
@@ -577,7 +586,7 @@ async def topup_check(m: Message, state: FSMContext):
     kb.button(text="✅ Tasdiqlash", callback_data=f"top:ok:{tid}")
     kb.button(text="❌ Rad etish", callback_data=f"top:no:{tid}")
     caption = (
-        f"💳 <b>Yangi to'lov #{tid}</b>\n"
+        f"<b>Yangi to'lov #{tid}</b>\n"
         f"👤 {html.escape(m.from_user.full_name)} (<code>{uid}</code>)\n"
         f"💰 {money(amount)}"
     )
@@ -604,19 +613,19 @@ admin_r.message.filter(only_admin)
 admin_r.callback_query.filter(only_admin)
 
 NUM = {
-    "price_kino": "🎬 Kino bot narxi",
-    "price_anime": "🎌 Anime bot narxi",
+    "price_kino": "Kino bot narxi",
+    "price_anime": "Anime bot narxi",
     "price_mafia": "🎭 Mafia bot narxi",
-    "price_referat": "📝 Referat bot narxi",
+    "price_referat": "Referat bot narxi",
     "price_circle": "🔵 Yumaloq video narxi",
-    "price_vipbot": "💎 VIP bot narxi",
+    "price_vipbot": "VIP bot narxi",
     "period_days": "📅 Davr (kun)",
     "trial_days": "🎁 Sinov (kun)",
     "max_bots": "🤖 Bot limiti",
-    "ref_bonus": "👥 Referal bonus",
-    "min_topup": "💳 Minimal to'lov",
+    "ref_bonus": "Referal bonus",
+    "min_topup": "Minimal to'lov",
 }
-TXT = {"card": "💳 Karta ma'lumoti", "support": "🛟 Aloqa"}
+TXT = {"card": "Karta ma'lumoti", "support": "🛟 Aloqa"}
 
 
 def admin_panel():
@@ -628,62 +637,63 @@ def admin_panel():
         kb.button(text=label, callback_data=f"set:{k}")
     for k, label in TXT.items():
         kb.button(text=label, callback_data=f"sets:{k}")
-    kb.button(text="📊 Statistika", callback_data="adm:stats")
-    kb.button(text="📋 Botlar", callback_data="adm:bots")
+    kb.button(text="Statistika", callback_data="adm:stats")
+    kb.button(text="Botlar", callback_data="adm:bots")
     kb.button(text="💰 Balans berish", callback_data="adm:give")
-    kb.button(text="📣 Rassilka", callback_data="adm:cast")
-    kb.button(text="💎 VIP boshqaruvi", callback_data="adm:vip")
-    kb.button(text="🎬 Kino adminlari", callback_data="adm:kind:kino")
-    kb.button(text="🎌 Anime adminlari", callback_data="adm:kind:anime")
+    kb.button(text="Rassilka", callback_data="adm:cast")
+    kb.button(text="VIP boshqaruvi", callback_data="adm:vip")
+    kb.button(text="Kino adminlari", callback_data="adm:kind:kino")
+    kb.button(text="Anime adminlari", callback_data="adm:kind:anime")
     for k in TYPES:
         if k not in ("kino", "anime"):
             kb.button(text=f"{TYPES[k][0]} {TYPES[k][1]} adminlari", callback_data=f"adm:kind:{k}")
     kb.adjust(2)
-    return "⚙️ <b>Boshqaruv paneli</b>\n\n" + "\n".join(lines), kb.as_markup()
+    return "<b>Boshqaruv paneli</b>\n\n" + "\n".join(lines), kb.as_markup()
 
 
 def back_kb():
     kb = InlineKeyboardBuilder()
-    kb.button(text="⬅️ Orqaga", callback_data="adm:home")
+    kb.button(text="Orqaga", callback_data="adm:home")
     return kb.as_markup()
 
 
 @admin_r.message(Command("admin"))
 @admin_r.message(F.text == BTN_ADMIN)
 async def a_panel(m: Message, state: FSMContext):
+    await stickers.send(m.bot, m.chat.id, "gear")
     await state.clear()
     kb = ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="📊 Statistika"), KeyboardButton(text="📋 Botlar")],
-        [KeyboardButton(text="💎 VIP boshqaruvi"), KeyboardButton(text="🎬 Kino adminlari")],
-        [KeyboardButton(text="🎌 Anime adminlari"), KeyboardButton(text="⚙️ Sozlamalar")],
-        [KeyboardButton(text="⬅️ Asosiy menyu")]
+        [KeyboardButton(text="Statistika"), KeyboardButton(text="Botlar")],
+        [KeyboardButton(text="VIP boshqaruvi"), KeyboardButton(text="Kino adminlari")],
+        [KeyboardButton(text="Anime adminlari"), KeyboardButton(text="Sozlamalar")],
+        [KeyboardButton(text="Asosiy menyu")]
     ], resize_keyboard=True)
     await m.answer("⁠", reply_markup=kb)
 
 
-@admin_r.message(F.text == "⬅️ Asosiy menyu")
+@admin_r.message(F.text == "Asosiy menyu")
 async def admin_back_main(m: Message):
     await m.answer("Asosiy menyu", reply_markup=menu(m.from_user.id))
 
-@admin_r.message(F.text == "📊 Statistika")
+@admin_r.message(F.text == "Statistika")
 async def admin_stats_keyboard(m: Message):
     bots = list(db.data["bots"].values())
     pending = sum(1 for t in db.data["topups"].values() if t["status"] == "pending")
-    msg = await m.answer(f"📊 Hisoblanmoqda {ui.bar(0, 5)}")
-    await ui.animate(msg, [f"📊 Hisoblanmoqda {ui.bar(i, 5)}" for i in (2, 4, 5)], 0.3)
-    await msg.edit_text("📊 <b>Statistika</b>\n\n"
-        f"👥 Foydalanuvchilar: {len(db.data['users'])}\n"
+    msg = await m.answer(f"Hisoblanmoqda {ui.bar(0, 5)}")
+    await ui.animate(msg, [f"Hisoblanmoqda {ui.bar(i, 5)}" for i in (2, 4, 5)], 0.3)
+    await msg.edit_text("<b>Statistika</b>\n\n"
+        f"Foydalanuvchilar: {len(db.data['users'])}\n"
         f"{type_counts(bots)}"
         f"🟢 Faol botlar: {sum(active(b) for b in bots)}\n"
-        f"💳 Kutilayotgan toʻlovlar: {pending}\n💰 Jami tushum: {money(db.data['revenue'])}")
+        f"Kutilayotgan toʻlovlar: {pending}\n💰 Jami tushum: {money(db.data['revenue'])}")
 
-@admin_r.message(F.text == "📋 Botlar")
+@admin_r.message(F.text == "Botlar")
 async def admin_bots_keyboard(m: Message):
     bots = list(db.data["bots"].values())
     lines = [f"{icon(b)} {TYPES[b['type']][0]} @{b['username']} — egasi <code>{b['owner']}</code>" for b in bots[-50:]]
-    await m.answer("📋 <b>Botlar</b>\n\n" + ("\n".join(lines) if lines else "Hozircha bot yoʻq."))
+    await m.answer("<b>Botlar</b>\n\n" + ("\n".join(lines) if lines else "Hozircha bot yoʻq."))
 
-@admin_r.message(F.text == "💎 VIP boshqaruvi")
+@admin_r.message(F.text == "VIP boshqaruvi")
 async def admin_vip_keyboard(m: Message):
     kb = InlineKeyboardBuilder()
     for b in list(db.data["bots"].values())[-50:]:
@@ -691,15 +701,15 @@ async def admin_vip_keyboard(m: Message):
     kb.adjust(1)
     await m.answer("VIP beriladigan botni tanlang:", reply_markup=kb.as_markup())
 
-@admin_r.message(F.text == "🎬 Kino adminlari")
+@admin_r.message(F.text == "Kino adminlari")
 async def admin_kino_keyboard(m: Message):
-    await m.answer("🎬 Kino botlarining admin, statistika, foydalanuvchi va majburiy obuna boshqaruvi har bir Kino botining ⚙️ Admin panelida mavjud.")
+    await m.answer("Kino botlarining admin, statistika, foydalanuvchi va majburiy obuna boshqaruvi har bir Kino botining Admin panelida mavjud.")
 
-@admin_r.message(F.text == "🎌 Anime adminlari")
+@admin_r.message(F.text == "Anime adminlari")
 async def admin_anime_keyboard(m: Message):
-    await m.answer("🎌 Anime botlarining admin, statistika, foydalanuvchi va majburiy obuna boshqaruvi har bir Anime botining ⚙️ Admin panelida mavjud.")
+    await m.answer("Anime botlarining admin, statistika, foydalanuvchi va majburiy obuna boshqaruvi har bir Anime botining Admin panelida mavjud.")
 
-@admin_r.message(F.text == "⚙️ Sozlamalar")
+@admin_r.message(F.text == "Sozlamalar")
 async def admin_settings_keyboard(m: Message):
     text, kb = admin_panel()
     await m.answer(text, reply_markup=kb)
@@ -717,11 +727,11 @@ async def a_stats(c: CallbackQuery):
     bots = list(db.data["bots"].values())
     pending = sum(1 for t in db.data["topups"].values() if t["status"] == "pending")
     text = (
-        "📊 <b>Statistika</b>\n\n"
-        f"👥 Foydalanuvchilar: {len(db.data['users'])}\n"
+        "<b>Statistika</b>\n\n"
+        f"Foydalanuvchilar: {len(db.data['users'])}\n"
         f"{type_counts(bots)}"
         f"🟢 Faol: {sum(active(b) for b in bots)}\n"
-        f"💳 Kutilayotgan to'lovlar: {pending}\n"
+        f"Kutilayotgan to'lovlar: {pending}\n"
         f"💰 Jami kiritilgan: {money(db.data['revenue'])}"
     )
     await c.message.edit_text(text, reply_markup=back_kb())
@@ -733,10 +743,10 @@ async def a_bots(c: CallbackQuery):
     kb = InlineKeyboardBuilder()
     for b in list(db.data["bots"].values())[-30:]:
         kb.button(text=f"{icon(b)} {TYPES[b['type']][0]} @{b['username']}", callback_data=f"tg:{b['username']}")
-    kb.button(text="⬅️ Orqaga", callback_data="adm:home")
+    kb.button(text="Orqaga", callback_data="adm:home")
     kb.adjust(1)
     await c.message.edit_text(
-        "📋 Botni bosing: bloklash / ochish\n🟢 faol  🔴 muddati tugagan  ⛔ bloklangan",
+        "Botni bosing: bloklash / ochish\n🟢 faol  🔴 muddati tugagan  ⛔ bloklangan",
         reply_markup=kb.as_markup(),
     )
     await c.answer()
@@ -822,7 +832,7 @@ async def a_give_do(m: Message, state: FSMContext):
 @admin_r.callback_query(F.data == "adm:cast")
 async def a_cast(c: CallbackQuery, state: FSMContext):
     await state.set_state(Adm.cast)
-    await c.message.answer("📣 Hamma foydalanuvchilarga yuboriladigan xabarni yuboring.\nBekor: /cancel")
+    await c.message.answer("Hamma foydalanuvchilarga yuboriladigan xabarni yuboring.\nBekor: /cancel")
     await c.answer()
 
 
@@ -839,7 +849,7 @@ async def a_cast_do(m: Message, state: FSMContext):
         except Exception:
             pass
         await asyncio.sleep(0.05)
-    await note.edit_text(f"📣 Yuborildi: {ok}/{len(users)}")
+    await note.edit_text(f"Yuborildi: {ok}/{len(users)}")
 
 
 @admin_r.callback_query(F.data == "adm:vip")
@@ -850,8 +860,8 @@ async def a_vip_start(c: CallbackQuery, state: FSMContext):
     kb = InlineKeyboardBuilder()
     for token, b in bots[-50:]:
         kb.button(text=f"{'🎬' if b['type']=='kino' else '🎌'} @{b['username']}", callback_data=f"avbot:{b['username']}")
-    kb.button(text="⬅️ Orqaga", callback_data="adm:home"); kb.adjust(1)
-    await c.message.edit_text("💎 VIP beriladigan botni tanlang:", reply_markup=kb.as_markup())
+    kb.button(text="Orqaga", callback_data="adm:home"); kb.adjust(1)
+    await c.message.edit_text("VIP beriladigan botni tanlang:", reply_markup=kb.as_markup())
     await c.answer()
 
 
@@ -862,7 +872,7 @@ async def a_kind(c: CallbackQuery):
     found = [(t,b) for t,b in db.data["bots"].items() if b["type"] == kind]
     for token,b in found[-40:]:
         kb.button(text=f"@{b['username']} · {icon(b)}", url=f"https://t.me/{b['username']}")
-    kb.button(text="⬅️ Orqaga", callback_data="adm:home"); kb.adjust(1)
+    kb.button(text="Orqaga", callback_data="adm:home"); kb.adjust(1)
     title = TYPES.get(kind, ("", kind))[1]
     await c.message.edit_text(f"{title} botlari. Botga kirib /admin buyrug'i orqali kontent boshqaruvini ochishingiz mumkin. VIP va umumiy boshqaruv shu markaziy paneldan bajariladi.", reply_markup=kb.as_markup())
     await c.answer()
@@ -875,7 +885,7 @@ async def a_vip_bot(c: CallbackQuery, state: FSMContext):
         return await c.answer("Bot topilmadi", show_alert=True)
     await state.update_data(vip_token=token)
     await state.set_state(Adm.vip_user)
-    await c.message.answer(f"💎 @{b['username']} botida VIP beriladigan foydalanuvchi ID sini yuboring:")
+    await c.message.answer(f"@{b['username']} botida VIP beriladigan foydalanuvchi ID sini yuboring:")
     await c.answer()
 
 
@@ -903,7 +913,7 @@ async def a_vip_days(m: Message, state: FSMContext):
     db.save(); await state.clear()
     await m.answer(f"✅ @{b['username']} botida <code>{uid}</code> foydalanuvchiga VIP {days} kunga berildi.\nTugash sanasi: {db.date(expiry)}")
     try:
-        await m.bot.send_message(uid, f"💎 @{b['username']} botida sizga VIP {days} kunga faollashtirildi!")
+        await m.bot.send_message(uid, f"@{b['username']} botida sizga VIP {days} kunga faollashtirildi!")
     except Exception:
         pass
 

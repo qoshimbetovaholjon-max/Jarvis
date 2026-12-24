@@ -2,6 +2,7 @@
 import random
 from aiogram import Dispatcher, F, Router
 from aiogram.filters import Command, CommandStart
+import stickers
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import common, db
@@ -17,6 +18,7 @@ def build(token):
 
     @ur.message(CommandStart())
     async def start(m):
+        await stickers.send(m.bot, m.chat.id, "mafia")
         common.register(b, m.from_user.id)
         await m.answer("🕵️ <b>Mafia o'yini</b> · <code>v3.5V</code>\n\nGuruhga meni qo'shing. Guruhda /mafia_open bilan ro'yxatdan o'tishni oching, /join bilan qatnashing.")
 

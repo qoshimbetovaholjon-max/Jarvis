@@ -53,20 +53,20 @@ def is_vip(b: dict, uid: int) -> bool:
 
 def admin_keyboard():
     rows = [
-        [KeyboardButton(text="📊 Statistika"), KeyboardButton(text="👥 Foydalanuvchilar")],
-        [KeyboardButton(text="📢 Majburiy obuna"), KeyboardButton(text="➕ Admin qoʻshish")],
-        [KeyboardButton(text="💎 VIP berish"), KeyboardButton(text="⬅️ Panelni yopish")],
+        [KeyboardButton(text="Statistika"), KeyboardButton(text="Foydalanuvchilar")],
+        [KeyboardButton(text="Majburiy obuna"), KeyboardButton(text="Admin qoʻshish")],
+        [KeyboardButton(text="VIP berish"), KeyboardButton(text="Panelni yopish")],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 def common_buttons(kb: InlineKeyboardBuilder):
     # Inline panel ishlatiladigan eski versiyalar uchun saqlangan.
-    kb.button(text="💎 VIP berish", callback_data="common:vip")
+    kb.button(text="VIP berish", callback_data="common:vip")
 
 def add_admin(router, token, panel, keyboard_factory=None):
     get_admin_keyboard = keyboard_factory or admin_keyboard
     @router.message(Command("admin"))
-    @router.message(F.text == "⚙️ Admin panel")
+    @router.message(F.text == "Admin panel")
     async def open_panel(m):
         b = bot_rec(token)
         text, markup = panel(b)
@@ -74,7 +74,7 @@ def add_admin(router, token, panel, keyboard_factory=None):
         await m.answer(text, reply_markup=markup)
         await m.answer("🛠 <b>Amallar paneli</b> · v3.5V", reply_markup=get_admin_keyboard())
 
-    @router.message(F.text == "📊 Statistika")
+    @router.message(F.text == "Statistika")
     async def admin_stats(m):
         b = bot_rec(token)
         kind = b.get("type")
@@ -82,28 +82,28 @@ def add_admin(router, token, panel, keyboard_factory=None):
         content = b.get(content_key, {}) if content_key else {}
         episodes = sum(len(x.get("episodes", [])) for x in content.values())
         label = "KINO" if kind == "kino" else "ANIME" if kind == "anime" else str(kind or "BOT").upper()
-        extra = f"\n📚 Kontent: {len(content)}\n🎞 Qismlar: {episodes}" if content_key else ""
+        extra = f"\nKontent: {len(content)}\nQismlar: {episodes}" if content_key else ""
         await m.answer(
-            f"📊 <b>{label} STATISTIKASI</b>\n\n"
-            f"👥 Foydalanuvchilar: {len(b.get('users', []))}{extra}\n"
-            f"💎 VIP: {sum(1 for v in b.get('vip_users', {}).values() if float(v or 0) > time.time())}",
+            f"<b>{label} STATISTIKASI</b>\n\n"
+            f"Foydalanuvchilar: {len(b.get('users', []))}{extra}\n"
+            f"VIP: {sum(1 for v in b.get('vip_users', {}).values() if float(v or 0) > time.time())}",
             reply_markup=get_admin_keyboard())
 
-    @router.message(F.text == "👥 Foydalanuvchilar")
+    @router.message(F.text == "Foydalanuvchilar")
     async def admin_users(m):
         users = bot_rec(token).get("users", [])
         if not users:
             return await m.answer("Hozircha foydalanuvchilar yoʻq.", reply_markup=get_admin_keyboard())
         lines = [f"{i+1}. <code>{uid}</code>" for i, uid in enumerate(users[-100:])]
-        await m.answer("👥 <b>Oxirgi foydalanuvchilar</b>\n\n" + "\n".join(lines), reply_markup=get_admin_keyboard())
+        await m.answer("<b>Oxirgi foydalanuvchilar</b>\n\n" + "\n".join(lines), reply_markup=get_admin_keyboard())
 
-    @router.message(F.text == "📢 Majburiy obuna")
+    @router.message(F.text == "Majburiy obuna")
     async def channel_menu(m, state):
         b = bot_rec(token)
         channels = b.get("channels", [])
         current = "\n".join(str(x) for x in channels) or "Hozircha kanal ulanmagan."
         await state.set_state(AdminState.add_channel)
-        await m.answer("📢 <b>Majburiy obuna kanallari</b>\n" + current +
+        await m.answer("<b>Majburiy obuna kanallari</b>\n" + current +
                         "\n\nYangi kanal username yoki ID sini yuboring.\n"
                         "Oʻchirish uchun /delchannel, bekor qilish uchun /cancel.", reply_markup=get_admin_keyboard())
 
@@ -134,9 +134,9 @@ def add_admin(router, token, panel, keyboard_factory=None):
         if channel not in b.setdefault("channels", []):
             return await m.answer("Bu kanal roʻyxatda yoʻq.")
         b["channels"].remove(channel); db.save(); await state.clear()
-        await m.answer(f"🗑 Kanal olib tashlandi: {channel}", reply_markup=get_admin_keyboard())
+        await m.answer(f"Kanal olib tashlandi: {channel}", reply_markup=get_admin_keyboard())
 
-    @router.message(F.text == "➕ Admin qoʻshish")
+    @router.message(F.text == "Admin qoʻshish")
     async def admin_add_start(m, state):
         await state.set_state(AdminState.add_admin)
         await m.answer("Qoʻshiladigan adminning Telegram ID sini yuboring:")
@@ -153,12 +153,12 @@ def add_admin(router, token, panel, keyboard_factory=None):
         b["admins"] = admins; db.save(); await state.clear()
         await m.answer(f"✅ <code>{uid}</code> admin qilib qoʻshildi.", reply_markup=get_admin_keyboard())
 
-    @router.message(F.text == "💎 VIP berish")
+    @router.message(F.text == "VIP berish")
     async def vip_keyboard_start(m, state):
         await state.set_state(VipState.user_id)
         await m.answer("VIP beriladigan foydalanuvchi Telegram ID sini yuboring:")
 
-    @router.message(F.text == "⬅️ Panelni yopish")
+    @router.message(F.text == "Panelni yopish")
     async def close_panel(m):
         from aiogram.types import ReplyKeyboardRemove
         await m.answer("Admin panel yopildi.", reply_markup=ReplyKeyboardRemove())
@@ -166,7 +166,7 @@ def add_admin(router, token, panel, keyboard_factory=None):
     @router.callback_query(F.data == "common:vip")
     async def vip_start(c, state):
         await state.set_state(VipState.user_id)
-        await c.message.answer("💎 VIP bermoqchi bo‘lgan foydalanuvchining Telegram ID raqamini yuboring.\nBekor: /cancel")
+        await c.message.answer("VIP bermoqchi bo‘lgan foydalanuvchining Telegram ID raqamini yuboring.\nBekor: /cancel")
         await c.answer()
 
     @router.message(VipState.user_id, F.text)
@@ -188,7 +188,7 @@ def add_admin(router, token, panel, keyboard_factory=None):
         db.save(); await state.clear()
         await m.answer(f"✅ <code>{uid}</code> foydalanuvchiga VIP {days} kunga berildi.\nTugash sanasi: {db.date(expiry)}")
         try:
-            await m.bot.send_message(uid, f"💎 Sizga VIP {days} kunga faollashtirildi!")
+            await m.bot.send_message(uid, f"Sizga VIP {days} kunga faollashtirildi!")
         except Exception:
             pass
 
@@ -209,14 +209,14 @@ def add_user(router, token, menu):
         if ok:
             await c.message.answer(b.get("greeting", "Xush kelibsiz!"), reply_markup=menu(b, c.from_user.id))
 
-    @router.message(F.text == "💎 VIP")
+    @router.message(F.text == "VIP")
     async def vip_info(m):
         b = bot_rec(token); register(b, m.from_user.id)
         until = vip_until(b, m.from_user.id)
         if until > time.time():
-            await m.answer(f"💎 <b>Siz VIP foydalanuvchisiz!</b>\n📅 Amal qilish muddati: {db.date(until)} gacha.\n\nVIP obuna tekshiruvini chetlab o'tish imkonini beradi.")
+            await m.answer(f"<b>Siz VIP foydalanuvchisiz!</b>\n📅 Amal qilish muddati: {db.date(until)} gacha.\n\nVIP obuna tekshiruvini chetlab o'tish imkonini beradi.")
         else:
-            await m.answer("💎 <b>VIP bo‘limi</b>\nHozir sizda faol VIP yo‘q. VIP olish uchun bot egasiga murojaat qiling.")
+            await m.answer("<b>VIP bo‘limi</b>\nHozir sizda faol VIP yo‘q. VIP olish uchun bot egasiga murojaat qiling.")
 
 async def gate(bot, b, uid, message=None) -> bool:
     register(b, uid)
@@ -239,13 +239,13 @@ async def gate(bot, b, uid, message=None) -> bool:
         if label.startswith("-"):
             label = "Kanalga o'tish"
         else:
-            label = "📢 " + label.lstrip("@")
+            label = "" + label.lstrip("@")
         username = str(ch).lstrip("@")
         if not str(ch).startswith("-"):
             kb.button(text=label, url=f"https://t.me/{username}")
     kb.button(text="✅ Tekshirish", callback_data="common:check")
     kb.adjust(1)
-    text = "🔒 Botdan foydalanish uchun quyidagi kanal(lar)ga obuna bo‘ling, so‘ng tekshiring.\n\n💎 VIP foydalanuvchilar uchun obuna tekshiruvi talab qilinmaydi."
+    text = "🔒 Botdan foydalanish uchun quyidagi kanal(lar)ga obuna bo‘ling, so‘ng tekshiring.\n\nVIP foydalanuvchilar uchun obuna tekshiruvi talab qilinmaydi."
     if message:
         await message.answer(text, reply_markup=kb.as_markup())
     return False
