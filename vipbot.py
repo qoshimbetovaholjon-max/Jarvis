@@ -21,7 +21,8 @@ class V(StatesGroup):
 def _admin_kb():
     return ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="Tariflar"), KeyboardButton(text="Tarif qo'shish")],
-        [KeyboardButton(text="Kanal qo'shish"), KeyboardButton(text="Kanallar")],
+        [KeyboardButton(text="Kanal qo'shish"), KeyboardButton(text="Guruh qo'shish")],
+        [KeyboardButton(text="Kanal va guruhlar")],
         [KeyboardButton(text="Karta sozlash"), KeyboardButton(text="Kutilayotgan cheklar")],
         [KeyboardButton(text="Panelni yopish")],
     ], resize_keyboard=True)
@@ -35,13 +36,89 @@ def _channels(b):
     return b.setdefault("vip_channels", [])
 
 
+def _title(b, cid):
+    return b.setdefault("vip_titles", {}).get(cid, cid)
+
+
+def _icon(b, cid):
+    return "👥" if b.setdefault("vip_types", {}).get(cid) == "supergroup" else "📢"
+
+
+def _scope(b, item):
+    """Tarif ochadigan chatlar. "all" (eski tariflar ham) = hammasi."""
+    chat = item.get("chat", "all")
+    if chat == "all":
+        return list(_channels(b))
+    return [chat] if chat in _channels(b) else []
+
+
+def _scope_name(b, item):
+    chat = item.get("chat", "all")
+    return "Barcha kanal va guruhlar" if chat == "all" else _title(b, chat)
+
+
+async def _connect(bot, b, chat_ref):
+    """Maxfiy kanal yoki superguruhni ulaydi. Natija: (muvaffaqiyat, xabar matni)."""
+    try:
+        chat = await bot.get_chat(chat_ref)
+        if chat.type not in ("channel", "supergroup"):
+            return False, "❌ Faqat maxfiy kanal yoki superguruh ulanadi. Oddiy guruhda «Yangi a'zolar uchun tarix»ni yoqsangiz, u superguruhga aylanadi."
+        if getattr(chat, "username", None):
+            return False, "❌ Bu ommaviy chat. Username'siz maxfiy kanal yoki guruhni ulang."
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat.id, me.id)
+        if member.status not in ("administrator", "creator"):
+            return False, "❌ VIP bot avval u yerda administrator bo'lishi kerak."
+        if not getattr(member, "can_invite_users", False):
+            return False, "❌ Botga 'Taklif havolalarini yaratish' huquqini bering."
+        if not getattr(member, "can_restrict_members", False):
+            return False, "⚠️ Botga 'Obunachilarni bloklash' huquqini berib, qayta ulang."
+    except Exception as e:
+        return False, "Tekshirib bo'lmadi. Bot admin ekanini va ID to'g'riligini tekshiring: " + html.escape(str(e)[:220])
+    cid = str(chat.id)
+    if cid not in _channels(b):
+        _channels(b).append(cid)
+    b.setdefault("vip_titles", {})[cid] = chat.title or cid
+    b.setdefault("vip_types", {})[cid] = chat.type
+    db.save()
+    return True, f"✅ Ulandi: <b>{html.escape(chat.title or cid)}</b>\n🔒 ID: <code>{cid}</code>"
+
+
 def build(token):
     dp = Dispatcher(storage=MemoryStorage())
-    admin, user = Router(), Router()
+    admin, user, group = Router(), Router(), Router()
     b = common.bot_rec(token)
     is_admin = lambda uid: common.is_admin(b, uid)
     admin.message.filter(lambda m: bool(m.from_user) and is_admin(m.from_user.id))
     admin.callback_query.filter(lambda c: bool(c.from_user) and is_admin(c.from_user.id))
+
+    admin.message.filter(F.chat.type == "private")
+    user.message.filter(F.chat.type == "private")
+
+    # Guruh ichida yoziladi: bot admini /ulash yuboradi.
+    @group.message(Command("ulash"), F.chat.type == "supergroup")
+    async def link_group(m):
+        if not m.from_user or not is_admin(m.from_user.id):
+            if m.sender_chat and m.sender_chat.id == m.chat.id:
+                await m.answer("Anonim adminlik yoqilgan. Uni o'chirib, /ulash ni qayta yuboring.")
+            return
+        ok, text = await _connect(m.bot, b, m.chat.id)
+        await m.answer(text)
+
+    @admin.message(F.text == "Guruh qo'shish")
+    async def add_group(m, state):
+        await state.set_state(V.channel)
+        await m.answer(
+            "👥 <b>Maxfiy VIP guruh qo'shish</b>\n\n"
+            "1. Botni guruhga administrator qiling.\n"
+            "2. <b>Taklif havolalarini yaratish</b> va <b>Bloklash</b> huquqlarini bering.\n"
+            "3. Guruh ichida <code>/ulash</code> deb yozing.\n\n"
+            "Yoki guruh ID sini shu yerga yuboring (<code>-100...</code>). Bekor qilish: /cancel")
+
+    @admin.message(Command("cancel"))
+    async def admin_cancel(m, state):
+        await state.clear()
+        await m.answer("Bekor qilindi.", reply_markup=_admin_kb())
 
     @admin.message(Command("admin"))
     @admin.message(F.text == "Admin panel")
@@ -49,7 +126,7 @@ def build(token):
         await state.clear()
         await m.answer(
             "<b>VIP BOT BOSHQARUVI</b> · <code>v3.5V</code>\n\n"
-            f"Kanallar: {len(_channels(b))}\n"
+            f"Kanal va guruhlar: {len(_channels(b))}\n"
             f"Tariflar: {len(_plans(b))}\n"
             f"Kutilayotgan cheklar: {sum(x.get('status') == 'pending' for x in b.setdefault('vip_payments', {}).values())}",
             reply_markup=_admin_kb())
@@ -81,39 +158,21 @@ def build(token):
         else:
             return await m.answer("❌ Kanal postini forward qiling yoki -100... ID yuboring.")
 
-        try:
-            chat = await m.bot.get_chat(chat_ref)
-            if chat.type != "channel":
-                return await m.answer("❌ Bu Telegram kanali emas. Maxfiy kanal postini forward qiling.")
-            if getattr(chat, "username", None):
-                return await m.answer("❌ Bu ommaviy kanal. Iltimos, username'siz maxfiy kanalni ulang.")
-            me = await m.bot.get_me()
-            member = await m.bot.get_chat_member(chat.id, me.id)
-            if member.status not in ("administrator", "creator"):
-                return await m.answer("❌ VIP bot avval maxfiy kanalga administrator qilib qo'shilishi kerak.")
-            if not getattr(member, "can_invite_users", False) and member.status != "creator":
-                return await m.answer("❌ Botga 'Taklif havolalarini yaratish' huquqini bering.")
-            if not getattr(member, "can_restrict_members", False) and member.status != "creator":
-                return await m.answer("⚠️ Botda 'Obunachilarni bloklash' huquqi yo'q. VIP muddati tugaganda kanalga kirish avtomatik yopilmasligi mumkin. Huquqni berib, qayta ulang.")
-        except Exception as e:
-            return await m.answer("Maxfiy kanalni tekshirib bo'lmadi. Bot kanalga admin qilinganini va ID to'g'riligini tekshiring: " + html.escape(str(e)[:220]))
-        cid = str(chat.id)
-        if cid not in _channels(b):
-            _channels(b).append(cid)
-            db.save()
-        await state.clear()
-        await m.answer(f"✅ Maxfiy kanal ulandi: <b>{html.escape(chat.title or cid)}</b>\n🔒 Kanal ID: <code>{cid}</code>", reply_markup=_admin_kb())
+        ok, text = await _connect(m.bot, b, chat_ref)
+        if ok:
+            await state.clear()
+        await m.answer(text, reply_markup=_admin_kb() if ok else None)
 
-    @admin.message(F.text == "Kanallar")
+    @admin.message(F.text == "Kanal va guruhlar")
     async def list_channels(m):
         channels = _channels(b)
         if not channels:
-            return await m.answer("Hali kanal qo'shilmagan.", reply_markup=_admin_kb())
+            return await m.answer("Hali kanal yoki guruh qo'shilmagan.", reply_markup=_admin_kb())
         kb = InlineKeyboardBuilder()
         for cid in channels:
-            kb.button(text=f"{cid}", callback_data=f"vch:del:{cid}")
+            kb.button(text=f"🗑 {_title(b, cid)[:40]}", callback_data=f"vch:del:{cid}")
         kb.adjust(1)
-        await m.answer("<b>VIP kanallar</b>\n" + "\n".join(f"• <code>{x}</code>" for x in channels), reply_markup=kb.as_markup())
+        await m.answer("<b>VIP kanal va guruhlar</b>\n" + "\n".join(f"{_icon(b, x)} {html.escape(_title(b, x))} · <code>{x}</code>" for x in channels) + "\n\nOlib tashlash uchun bosing.", reply_markup=kb.as_markup())
 
     @admin.callback_query(F.data.startswith("vch:del:"))
     async def delete_channel(c):
@@ -121,8 +180,8 @@ def build(token):
         if cid in _channels(b):
             _channels(b).remove(cid)
             db.save()
-        await c.answer("Kanal olib tashlandi")
-        await c.message.edit_text("Kanal ro'yxati yangilandi.")
+        await c.answer("Olib tashlandi")
+        await c.message.edit_text("Ro'yxat yangilandi.")
 
     @admin.message(F.text == "Tarif qo'shish")
     async def add_tier(m, state):
@@ -132,12 +191,34 @@ def build(token):
     @admin.message(V.tier, F.text)
     async def save_tier(m, state):
         parts = [x.strip() for x in m.text.split("|")]
-        if len(parts) != 3 or not parts[0] or len(parts[0].encode("utf-8")) > 45 or not parts[1].isdigit() or not parts[2].isdigit() or int(parts[1]) < 1 or int(parts[2]) < 1:
+        if len(parts) != 3 or not parts[0] or len(parts[0].encode("utf-8")) > 40 or not parts[1].isdigit() or not parts[2].isdigit() or int(parts[1]) < 1 or int(parts[2]) < 1:
             return await m.answer("Format xato. Masalan: 30 kunlik | 30 | 25000")
         name, days, price = parts[0], int(parts[1]), int(parts[2])
-        _plans(b)[name] = {"days": days, "price": price}
+        if not _channels(b):
+            return await m.answer("Avval kanal yoki guruh qo'shing.", reply_markup=_admin_kb())
+        await state.update_data(new_tier=[name, days, price])
+        kb = InlineKeyboardBuilder()
+        kb.button(text="📦 Hammasi bitta obunada", callback_data="vsc:all")
+        for cid in _channels(b):
+            kb.button(text=f"{_icon(b, cid)} Faqat: {_title(b, cid)[:30]}", callback_data=f"vsc:{cid}")
+        kb.adjust(1)
+        await m.answer("Bu tarif nimani ochadi?", reply_markup=kb.as_markup())
+
+    @admin.callback_query(F.data.startswith("vsc:"))
+    async def save_scope(c, state):
+        tier = (await state.get_data()).get("new_tier")
+        chat = c.data[4:]
+        if not tier or (chat != "all" and chat not in _channels(b)):
+            return await c.answer("Tarifni qaytadan qo'shing.", show_alert=True)
+        name, days, price = tier
+        old = _plans(b).get(name)
+        if old and old.get("chat", "all") != chat:
+            return await c.answer("Bu nomli tarif bor. Boshqa nom bilan qayta qo'shing.", show_alert=True)
+        item = {"days": days, "price": price, "chat": chat}
+        _plans(b)[name] = item
         db.save(); await state.clear()
-        await m.answer(f"✅ Tarif saqlandi: <b>{html.escape(name)}</b> — {days} kun / {db.money(price)}", reply_markup=_admin_kb())
+        await c.message.edit_text(f"✅ Tarif saqlandi: <b>{html.escape(name)}</b> · {days} kun / {db.money(price)}\n{html.escape(_scope_name(b, item))}")
+        await c.answer()
 
     @admin.message(F.text == "Tariflar")
     async def list_tiers(m):
@@ -147,7 +228,7 @@ def build(token):
         kb = InlineKeyboardBuilder()
         lines = []
         for name, item in plans.items():
-            lines.append(f"<b>{html.escape(name)}</b> — {item['days']} kun / {db.money(item['price'])}")
+            lines.append(f"<b>{html.escape(name)}</b> — {item['days']} kun / {db.money(item['price'])} · {html.escape(_scope_name(b, item))}")
             kb.button(text=f"{name[:30]}", callback_data="vtier:del:" + name[:40])
         kb.adjust(1)
         await m.answer("<b>Tariflar</b>\n\n" + "\n".join(lines), reply_markup=kb.as_markup())
@@ -197,11 +278,12 @@ def build(token):
             await common_notify(c.bot, int(payment["user"]), "❌ VIP to'lovingiz admin tomonidan rad etildi. Qo'llab-quvvatlash xizmatiga murojaat qiling.")
             await c.message.edit_caption((c.message.caption or "") + "\n\n❌ RAD ETILDI")
             return await c.answer("Rad etildi")
-        if not _channels(b):
-            return await c.answer("Avval VIP kanal qo'shing.", show_alert=True)
+        chats = _scope(b, payment)
+        if not chats:
+            return await c.answer("Bu tarifga mos kanal/guruh ulanmagan.", show_alert=True)
         links = {}
         try:
-            for cid in _channels(b):
+            for cid in chats:
                 invite = await c.bot.create_chat_invite_link(int(cid), creates_join_request=True, expire_date=int(time.time() + 86400), name=f"VIP-{payment['user']}-{pid}")
                 links[cid] = invite.invite_link
         except Exception as e:
@@ -217,17 +299,17 @@ def build(token):
         uid = int(payment["user"])
         payment["link_messages"] = {}
         intro = (
-            "✅ <b>To'lov tasdiqlandi!</b>\\n\\n"
-            "Maxfiy kanalga kirish uchun quyidagi <b>Kanal</b> yozuvini bosing. "
+            "✅ <b>To'lov tasdiqlandi!</b>\n\n"
+            "Kirish uchun quyidagi ko'k yozuvni bosing. "
             "Havola nusxalash va ulashishdan himoyalangan. "
-            "Kanalga muvaffaqiyatli kirganingizdan so'ng bu xabar avtomatik o'chiriladi.\\n\\n"
+            "Muvaffaqiyatli kirganingizdan so'ng bu xabar avtomatik o'chiriladi.\n\n"
         )
         for cid, link in links.items():
             sent = await c.bot.send_message(
                 uid,
-                intro + f'🔒 <a href="{html.escape(link, quote=True)}">Kanal</a>'
-                + f"\\n\\nTarif: {html.escape(payment['tier'])}"
-                + f"\\n📅 Amal qilish muddati: {db.date(payment['expires'])} gacha.",
+                intro + f'{_icon(b, cid)} <a href="{html.escape(link, quote=True)}">{html.escape(_title(b, cid))}</a>'
+                + f"\n\nTarif: {html.escape(payment['tier'])}"
+                + f"\n📅 Amal qilish muddati: {db.date(payment['expires'])} gacha.",
                 disable_web_page_preview=True,
                 protect_content=True,
             )
@@ -239,7 +321,7 @@ def build(token):
     @user.message(CommandStart())
     async def start(m):
         common.register(b, m.from_user.id)
-        plans = _plans(b)
+        plans = {n: i for n, i in _plans(b).items() if _scope(b, i)}
         if not plans:
             return await m.answer("<b>VIP obuna</b> · <code>v3.5V</code>\nTariflar hozircha sozlanmagan.")
         kb = InlineKeyboardBuilder()
@@ -254,9 +336,11 @@ def build(token):
         item = _plans(b).get(name)
         if not item:
             return await c.answer("Tarif topilmadi. /start ni qayta bosing.", show_alert=True)
+        if not _scope(b, item):
+            return await c.answer("Bu tarif hozir mavjud emas.", show_alert=True)
         await state.update_data(vip_tier=name)
         card = b.get("vip_card") or "Karta ma'lumoti hali admin tomonidan sozlanmagan."
-        await c.message.answer(f"<b>{html.escape(name)}</b>\n📅 {item['days']} kun\n💰 {db.money(item['price'])}\n\nTo'lov ma'lumoti:\n{html.escape(card)}\n\nTo'lovdan keyin chek rasmini yuboring.")
+        await c.message.answer(f"<b>{html.escape(name)}</b>\n🔓 {html.escape(_scope_name(b, item))}\n📅 {item['days']} kun\n💰 {db.money(item['price'])}\n\nTo'lov ma'lumoti:\n{html.escape(card)}\n\nTo'lovdan keyin chek rasmini yuboring.")
         await state.set_state(V.check)
         await c.answer()
 
@@ -271,11 +355,11 @@ def build(token):
         pid = str(db.data["seq"])
         b.setdefault("vip_payments", {})[pid] = {
             "user": m.from_user.id, "tier": name, "days": int(item["days"]),
-            "price": int(item["price"]), "file_id": m.photo[-1].file_id,
+            "price": int(item["price"]), "chat": item.get("chat", "all"), "file_id": m.photo[-1].file_id,
             "status": "pending", "created_at": time.time()
         }
         db.save(); await state.clear()
-        await m.answer("✅ Chekingiz adminga yuborildi. Tasdiqlangach, VIP kanal havolalari yuboriladi.")
+        await m.answer("✅ Chekingiz adminga yuborildi. Tasdiqlangach, kirish havolalari yuboriladi.")
         for aid in [int(b.get("owner", 0)), *[int(x) for x in b.get("admins", [])]]:
             try:
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Tasdiqlash", callback_data=f"vpay:ok:{pid}"), InlineKeyboardButton(text="❌ Rad etish", callback_data=f"vpay:no:{pid}")]])
@@ -317,19 +401,19 @@ def build(token):
                 if payment.get("status") != "approved" or payment.get("expired") or float(payment.get("expires", 0)) > now:
                     continue
                 uid = int(payment["user"])
-                another_active = any(
-                    other is not payment and other.get("status") == "approved"
-                    and int(other.get("user", 0)) == uid
-                    and not other.get("expired") and float(other.get("expires", 0)) > now
-                    for other in b.setdefault("vip_payments", {}).values()
-                )
-                if not another_active:
-                    for cid in payment.get("joined_channels", []):
-                        try:
-                            await bot.ban_chat_member(int(cid), uid)
-                            await bot.unban_chat_member(int(cid), uid, only_if_banned=True)
-                        except Exception:
-                            pass
+                covered = set()
+                for other in b.setdefault("vip_payments", {}).values():
+                    if (other is not payment and other.get("status") == "approved"
+                            and int(other.get("user", 0)) == uid
+                            and not other.get("expired") and float(other.get("expires", 0)) > now):
+                        covered.update(other.get("invite_links", {}))
+                mine = set(payment.get("invite_links", {})) | set(payment.get("joined_channels", []))
+                for cid in mine - covered:
+                    try:
+                        await bot.ban_chat_member(int(cid), uid)
+                        await bot.unban_chat_member(int(cid), uid, only_if_banned=True)
+                    except Exception:
+                        pass
                 for cid, link in payment.get("invite_links", {}).items():
                     try:
                         await bot.revoke_chat_invite_link(int(cid), link)
@@ -359,6 +443,7 @@ def build(token):
     async def cancel(m, state):
         await state.clear(); await m.answer("Bekor qilindi. /start orqali qayta boshlang.")
 
+    dp.include_router(group)
     dp.include_router(admin)
     dp.include_router(user)
     return dp
